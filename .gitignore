@@ -6,6 +6,11 @@
 **/.widget_preview/
 *.iml
 
+# APK / AAB 等发布包：只提交源码与构建清单，出包放本地 releases/ 自行取用
+*.apk
+*.aab
+releases/
+
 # 历史后端原型的运行垃圾
 __pycache__/
 *.pyc
