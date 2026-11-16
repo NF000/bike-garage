@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 组件选择器里两个尺寸同名会分不清，各自给一个明确的名字与说明 -->
+<resources>
+    <string name="widget_name_large">自行车 · 详细（4×2）</string>
+    <string name="widget_name_small">自行车 · 精简（2×2）</string>
+    <string name="widget_desc_large">车型、里程进度、类别、位置与车图；点击回到车辆详情</string>
+    <string name="widget_desc_small">只显示品牌型号、里程数字与车图；点击回到车辆详情</string>
+</resources>

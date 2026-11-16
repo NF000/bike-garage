@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="730" viewBox="0 0 1000 730" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif">
+  <defs>
+    <marker id="a-blue" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto-start-reverse" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#1976D2"/>
+    </marker>
+    <marker id="a-orange" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto-start-reverse" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#F57C00"/>
+    </marker>
+    <marker id="a-green" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto-start-reverse" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#388E3C"/>
+    </marker>
+    <marker id="a-purple" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto-start-reverse" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#7B1FA2"/>
+    </marker>
+  </defs>
+
+  <rect width="1000" height="730" fill="#F7F9FC"/>
+  <text x="500" y="32" text-anchor="middle" font-size="21" font-weight="bold" fill="#1F2D3D">自行车车库 App — 当前架构</text>
+  <text x="500" y="55" text-anchor="middle" font-size="12" fill="#52606D">纯本地离线为主，仅「联网查车型参数」按需联网 · 无后端 · 无服务器 · applicationId com.feige.bikegarage（R8 已开启 / release 正式签名）</text>
+
+  <rect x="40" y="80" width="520" height="360" rx="10" fill="#E3F2FD" stroke="#1976D2" stroke-width="2"/>
+  <text x="56" y="104" font-size="14" font-weight="bold" fill="#0D47A1">① Flutter App（Dart / lib，单进程）</text>
+
+  <rect x="56" y="118" width="244" height="94" rx="8" fill="#FFFFFF" stroke="#BBDEFB"/>
+  <text x="68" y="140" font-size="12" font-weight="bold" fill="#0D47A1">UI 层 · lib/screens/</text>
+  <text x="68" y="160" font-size="11" fill="#263238">双 Tab：首页 / 我的</text>
+  <text x="68" y="179" font-size="11" fill="#263238">详情 · 编辑 · 统计 · 设置</text>
+  <text x="68" y="198" font-size="11" fill="#263238">组件深链路由 main.dart</text>
+
+  <rect x="312" y="118" width="232" height="94" rx="8" fill="#FFFFFF" stroke="#FFCC80" stroke-width="1.5"/>
+  <text x="324" y="140" font-size="12" font-weight="bold" fill="#E65100">联网查参数 · bike_lookup.dart</text>
+  <text x="324" y="160" font-size="11" fill="#263238">OpenAI 兼容 /chat/completions</text>
+  <text x="324" y="179" font-size="11" fill="#263238">结果预览确认后填充表单</text>
+  <text x="324" y="198" font-size="11" fill="#263238">密钥：lookup_config.dart</text>
+
+  <rect x="56" y="222" width="244" height="94" rx="8" fill="#FFFFFF" stroke="#BBDEFB"/>
+  <text x="68" y="244" font-size="12" font-weight="bold" fill="#0D47A1">内置目录 · local_data.dart</text>
+  <text x="68" y="264" font-size="11" fill="#263238">9 款车型 + 模糊搜索</text>
+  <text x="68" y="283" font-size="11" fill="#263238">本地车型库预填，纯离线</text>
+  <text x="68" y="302" font-size="11" fill="#607D8B">不依赖任何网络服务</text>
+
+  <rect x="312" y="222" width="232" height="94" rx="8" fill="#FFFFFF" stroke="#BBDEFB"/>
+  <text x="324" y="244" font-size="12" font-weight="bold" fill="#0D47A1">车库持久化 · bike_store.dart</text>
+  <text x="324" y="264" font-size="11" fill="#263238">my_bikes.json 原子写</text>
+  <text x="324" y="283" font-size="11" fill="#263238">坏记录跳过 / 损坏备份</text>
+  <text x="324" y="302" font-size="11" fill="#263238">上传图片与孤儿清理</text>
+
+  <rect x="56" y="326" width="244" height="94" rx="8" fill="#FFFFFF" stroke="#BBDEFB"/>
+  <text x="68" y="348" font-size="12" font-weight="bold" fill="#0D47A1">骑行与保养（纯 Dart）</text>
+  <text x="68" y="368" font-size="11" fill="#263238">ride_store.dart 骑行日志</text>
+  <text x="68" y="387" font-size="11" fill="#263238">maintenance.dart 里程保养</text>
+  <text x="68" y="406" font-size="11" fill="#263238">odo_goal.dart 进度公式</text>
+
+  <rect x="312" y="326" width="232" height="94" rx="8" fill="#FFFFFF" stroke="#BBDEFB"/>
+  <text x="324" y="348" font-size="12" font-weight="bold" fill="#0D47A1">组件桥 · widget_helper.dart</text>
+  <text x="324" y="368" font-size="11" fill="#263238">离屏渲染车图 → 本地 PNG</text>
+  <text x="324" y="387" font-size="11" fill="#263238">saveWidgetData 写文字数据</text>
+  <text x="324" y="406" font-size="11" fill="#263238">逐个刷新两个 Provider</text>
+
+  <rect x="620" y="80" width="340" height="130" rx="10" fill="#FFF3E0" stroke="#F57C00" stroke-width="2"/>
+  <text x="636" y="104" font-size="14" font-weight="bold" fill="#E65100">② 外部大模型 API（仅按需）</text>
+  <text x="636" y="130" font-size="11" fill="#263238">OpenAI 兼容 POST /chat/completions</text>
+  <text x="636" y="152" font-size="11" fill="#263238">DeepSeek / 混元 / 通义 / OpenAI / 自定义</text>
+  <text x="636" y="174" font-size="11" fill="#263238">地址、模型名、密钥由用户在设置里填写</text>
+  <text x="636" y="196" font-size="11" fill="#BF360C">App 不内置端点、不内置密钥；不查询就不联网</text>
+
+  <rect x="620" y="235" width="340" height="205" rx="10" fill="#E8F5E9" stroke="#388E3C" stroke-width="2"/>
+  <text x="636" y="259" font-size="14" font-weight="bold" fill="#1B5E20">③ 手机私有目录（path_provider）</text>
+  <text x="636" y="284" font-size="11" fill="#263238">my_bikes.json　车库数据（原子写）</text>
+  <text x="636" y="306" font-size="11" fill="#263238">bike_images/　用户上传图片</text>
+  <text x="636" y="328" font-size="11" fill="#263238">ride_log.json　每次骑行记录</text>
+  <text x="636" y="350" font-size="11" fill="#263238">maintenance.json　各项保养完成里程</text>
+  <text x="636" y="372" font-size="11" fill="#263238">lookup_config.json　API 密钥（不入库）</text>
+  <text x="636" y="394" font-size="11" fill="#263238">bike_image.png　组件离屏渲染图</text>
+  <text x="636" y="416" font-size="11" fill="#1B5E20">以上全部离线可读写，不经过任何服务器</text>
+
+  <rect x="40" y="480" width="920" height="190" rx="10" fill="#EDE7F6" stroke="#7B1FA2" stroke-width="2"/>
+  <text x="56" y="504" font-size="14" font-weight="bold" fill="#4A148C">④ Android 原生桌面组件（系统桌面进程 · RemoteViews）</text>
+
+  <rect x="340" y="516" width="320" height="52" rx="8" fill="#FFFFFF" stroke="#CE93D8"/>
+  <text x="500" y="538" text-anchor="middle" font-size="12" font-weight="bold" fill="#4A148C">HomeWidget SharedPreferences</text>
+  <text x="500" y="556" text-anchor="middle" font-size="10" fill="#607D8B">车型 / 位置 / 里程 / 进度目标 / 本地 PNG 路径</text>
+
+  <rect x="60" y="588" width="400" height="70" rx="8" fill="#FFFFFF" stroke="#CE93D8"/>
+  <text x="76" y="612" font-size="12" font-weight="bold" fill="#4A148C">BikeWidgetReceiver · 4×2</text>
+  <text x="76" y="634" font-size="10" fill="#263238">bike_widget.xml　型号 / 里程 + 进度条 / 类别 / 位置 / 车图</text>
+
+  <rect x="500" y="588" width="440" height="70" rx="8" fill="#FFFFFF" stroke="#CE93D8"/>
+  <text x="516" y="612" font-size="12" font-weight="bold" fill="#4A148C">BikeWidgetReceiverSmall · 2×2</text>
+  <text x="516" y="634" font-size="10" fill="#263238">bike_widget_small.xml　品牌型号 / 里程数字 / 放大车图</text>
+
+  <line x1="450" y1="568" x2="260" y2="588" stroke="#7B1FA2" stroke-width="1.8" marker-end="url(#a-purple)"/>
+  <line x1="550" y1="568" x2="720" y2="588" stroke="#7B1FA2" stroke-width="1.8" marker-end="url(#a-purple)"/>
+  <text x="500" y="582" text-anchor="middle" font-size="10" fill="#7B1FA2">两个尺寸是独立 Provider，必须逐个通知</text>
+
+  <line x1="544" y1="150" x2="620" y2="150" stroke="#F57C00" stroke-width="1.8" stroke-dasharray="5 3" marker-start="url(#a-orange)" marker-end="url(#a-orange)"/>
+  <text x="582" y="142" text-anchor="middle" font-size="11" fill="#E65100">①②</text>
+
+  <line x1="560" y1="340" x2="620" y2="340" stroke="#388E3C" stroke-width="1.8" marker-start="url(#a-green)" marker-end="url(#a-green)"/>
+  <text x="590" y="332" text-anchor="middle" font-size="11" fill="#1B5E20">③</text>
+
+  <line x1="200" y1="440" x2="200" y2="516" stroke="#1976D2" stroke-width="1.8" marker-end="url(#a-blue)"/>
+  <text x="210" y="478" font-size="11" fill="#0D47A1">④</text>
+
+  <line x1="800" y1="440" x2="800" y2="516" stroke="#388E3C" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#a-green)"/>
+  <text x="810" y="478" font-size="11" fill="#1B5E20">⑤</text>
+
+  <line x1="450" y1="516" x2="450" y2="440" stroke="#7B1FA2" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#a-purple)"/>
+  <text x="460" y="478" font-size="11" fill="#4A148C">⑥</text>
+
+  <text x="40" y="694" font-size="11" fill="#455A64">① 用户点「联网查参数」才发起请求　② 模型返回结构化 JSON，预览确认后填表　③ 车库 / 骑行 / 保养 / 密钥读写本地文件　④ widget_helper 写数据并逐个刷新 Provider</text>
+  <text x="40" y="712" font-size="11" fill="#455A64">⑤ 车图离屏渲染落盘，RemoteViews 按路径解码（Binder 不能直接传 Bitmap）　⑥ 点击整卡经 HomeWidgetLaunchIntent 带 bikeapp://detail/&lt;id&gt; 回到详情页</text>
+</svg>

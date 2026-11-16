@@ -1,0 +1,61 @@
+# 构建产物与工具缓存（flutter_app/.gitignore 里有更细的 Flutter 规则，这里覆盖整个仓库）
+**/build/
+**/.dart_tool/
+**/.gradle/
+**/.idea/
+**/.widget_preview/
+*.iml
+
+# 历史后端原型的运行垃圾
+__pycache__/
+*.pyc
+*.log
+
+# 临时文件 / 车库损坏备份
+*.tmp
+*.corrupt-*
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# release 签名私钥与口令（绝不入库，丢失后无法发布同包名更新）
+**/key.properties
+**/keystore/
+*.jks
+*.keystore
+
+# 环境变量与本地凭据
+.env
+.env.*
+**/.env
+**/.env.*
+*secret*.json
+*secret*.txt
+
+# 设计中间产物：抠图过程的原图/中间图，只保留实际打包的 vook_one_widget.png
+**/assets/bikes/vook_one.png
+**/assets/bikes/vook_one_clean.png
+**/assets/bikes/vook_one_crop.png
+**/assets/bikes/vook_one_cutout.png
+
+# 调试 / 临时产物：截图、预览、导出包
+_v_*.png
+_arch_preview.png
+widget_now.png
+widget_after.png
+*.apk
+*.aab
+
+# IDE / 本地工具配置
+**/.vscode/
+**/.fvm/
+**/.settings/
+.fvm/
+
+# Gradle 本地缓存目录（体积大、纯工具链，不入库）
+**/.gradle_home/
+
+# 根目录调试截图 / 抠图原图（设计中间产物，非交付资源）
+/*.png
+**/screenshots/

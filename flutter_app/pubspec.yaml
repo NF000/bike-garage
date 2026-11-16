@@ -1,0 +1,26 @@
+name: bike_showcase
+description: 自行车车库与桌面小组件（Flutter，纯本地离线，不依赖后端）
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: '>=3.2.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  path_provider: ^2.1.1
+  home_widget: 0.7.0+1
+  image_picker: ^1.1.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.0
+
+flutter:
+  uses-material-design: true
+  # 只打包实际在用的车图。assets/bikes/ 下其余 PNG 是抠图过程的设计中间产物，
+  # 保留在仓库里当素材，但不进 APK（原先整目录打包白白多出约 2MB）。
+  assets:
+    - assets/bikes/vook_one_widget.png
