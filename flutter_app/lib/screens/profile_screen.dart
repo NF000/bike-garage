@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../backup.dart';
 import '../bike_placeholder.dart';
 import '../bike_store.dart';
 import '../local_data.dart';
@@ -42,6 +43,29 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _widgetBikeId = widgetBikeId;
       _loading = false;
     });
+  }
+
+  /// 导出备份：打包车库数据 + 图片走系统分享。
+  /// 不含联网查询密钥——备份包会被分享出去，密钥只留在本机。
+  Future<void> _exportBackup() async {
+    try {
+      final result = await shareBackup();
+      final bikeCount = _myBikes.length;
+      final imageCount = result.entries
+          .where((e) => e.startsWith('$kBackupImagesDir/'))
+          .length;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+              content: Text('已生成备份：$bikeCount 辆车 · $imageCount 张图，选择保存位置即可')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('导出失败: $e')));
+      }
+    }
   }
 
   Future<void> _setWidget(Bike bike) async {
@@ -106,6 +130,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
       appBar: AppBar(
         title: const Text('我的车库'),
         actions: [
+          IconButton(
+            tooltip: '导出备份',
+            icon: const Icon(Icons.backup_outlined),
+            onPressed: _exportBackup,
+          ),
           IconButton(
             tooltip: '联网查询设置',
             icon: const Icon(Icons.cloud_outlined),
