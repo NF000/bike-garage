@@ -64,3 +64,10 @@ widget_after.png
 # 根目录调试截图 / 抠图原图（设计中间产物，非交付资源）
 /*.png
 **/screenshots/
+# docs/screenshots/ 是真机交付证据，例外放行
+!docs/screenshots/
+!docs/screenshots/*.png
+
+# 归档的临时文件（不删除，但也不入库）
+.trash/
+**/.trash/

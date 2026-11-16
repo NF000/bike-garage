@@ -15,14 +15,18 @@ flowchart TB
         Ride["ride_store.dart / maintenance.dart\n骑行日志 / 保养记录"]
         Goal["odo_goal.dart\n进度条目标（纯函数，可单测）"]
         Helper["widget_helper.dart\n离屏渲染车图 + saveWidgetData"]
+        Backup["backup.dart（纯逻辑）\nbackup_io.dart（文件 IO）\nzip 导出 / 导入，合并不覆盖"]
         UI --> Catalog
         UI --> Lookup
         Config --> Lookup
         UI --> Store
         UI --> Ride
         UI --> Helper
+        UI --> Backup
         Goal --> Helper
         Store --> Helper
+        Backup <--> Json
+        Backup <--> Images
     end
 
     subgraph LLM["外部大模型 API（仅按需）"]
@@ -64,11 +68,12 @@ flowchart TB
 | 联网查询 | `dart:io` HttpClient | `lib/bike_lookup.dart` | 调 OpenAI 兼容 `/chat/completions`；超时/HTTP/JSON 错误中文化；结果收敛到类别白名单 |
 | 查询配置 | 本地 JSON 文件 | `lib/lookup_config.dart` | 服务地址、模型名、密钥只存手机私有目录，不进代码与 APK |
 | 持久化 | JSON + 文件 | `lib/bike_store.dart` | 原子写、单条坏记录跳过、损坏备份、图片导入与孤儿清理 |
+| 备份导出 / 导入 | zip + 系统分享 | `lib/backup.dart`、`lib/backup_io.dart` | 纯逻辑（打包/解包/合并计划）与 IO（读写/分享/选择器）分层；密钥白名单不进包；合并不覆盖；体积上限；真文件往返测试 |
 | 骑行 / 保养 | 纯 Dart + JSON | `lib/ride_store.dart`、`lib/maintenance.dart`、`lib/ride_actions.dart` | 骑行日志、按里程保养规则、里程累加与组件刷新 |
 | 组件桥 | `home_widget` 0.7.0+1 | `lib/widget_helper.dart` | 按真实宽高比离屏渲染车图、写 SharedPreferences、刷新两个 Provider |
 | 进度语义 | 纯 Dart | `lib/odo_goal.dart` | 唯一的进度条目标公式，Dart → 原生单向传递 |
 | 桌面组件 | Kotlin AppWidgetProvider + RemoteViews | `BikeWidgetReceiver.kt`、`res/layout/*.xml` | 读数据填控件、设置进度条、绑定点击深链 |
-| 历史原型 | Python FastAPI | `backend/` | 早期联网搜图 Demo，**当前 App 不引用** |
+| 历史原型 | Python FastAPI | `archive/backend-fastapi/` | 早期联网搜图 Demo，**当前 App 不引用** |
 
 ## 关键数据流
 
@@ -100,6 +105,19 @@ flowchart TB
 `RideStore.add()` 追加一条骑行日志 → 若该车正在组件上则 `updateBikeWidget()` 立即刷新。
 保养提醒由 `maintenance.dart` 按「严格下一个周期」推算，点「已保养」把当前里程记为新基线。
 
+**导出 → 导入备份（换机不丢数据）**
+
+1. 「我的 → 导出」：`backup_io.dart` 读私有目录的 `my_bikes.json` / `ride_log.json` /
+   `maintenance.json` 与车辆实际引用的图片，`backup.dart` 打成 zip（附 `manifest.json`
+   带 `schemaVersion`），交给系统分享。密钥 `lookup_config.json` 从不在读取列表里，
+   且 `kBackupAllowedFiles` 白名单在纯函数层二次保证。
+2. 「我的 → 导入」：文件选择器选 zip → 校验体积（≤50 MB，解压 ≤300 MB）与
+   `schemaVersion` → `planRestore()` 纯函数算合并计划（本地优先、按 id / 三元组 / key 去重，
+   图片相对路径还原）→ 只写实际新增的图片与记录 → store 层原子落盘并刷新组件。
+3. 取舍：同一辆车跨设备互导时本机版本优先，备份里较新的里程会被丢弃；导入前弹窗明示。
+4. 验证：`test/backup_test.dart`（纯逻辑 14 条）+ `test/backup_io_test.dart`
+   （临时目录真文件往返 5 条）+ Pixel_10 模拟器真机 `pm clear` 后导入恢复。
+
 **为什么组件不用远程图片**：RemoteViews 只能显示本地 Bitmap，且 Binder 有事务大小限制；
 所以车图必须先离屏渲染落盘，再以文件路径交给原生解码。
 
@@ -110,6 +128,10 @@ flowchart TB
 - **双 Provider 而非单 Provider 自适应**：两个尺寸各有独立布局与 receiver，逻辑共用一个基类，
   刷新时必须循环通知两次。
 - **公式单点化**：里程碑目标只在 `odo_goal.dart` 定义，避免 Dart 与 Kotlin 各写一份后行为漂移。
+- **备份分层**：`backup.dart` 纯函数（可单测、无 IO）与 `backup_io.dart`（文件 / 插件）
+  分离，不可逆的合并操作先算计划再落盘；密钥防御做在纯函数白名单，调用方误传也不泄漏。
+- **双备份规则**：Android ≤11 用 `fullBackupContent`，≥12 用 `dataExtractionRules`；
+  后者必须显式覆盖 `<device-transfer>`，否则换机直传会绕过旧规则带走密钥。
 - **联网只留一个出口**：不自建后端、不内置任何第三方端点；密钥留在本机，AI 结果只做建议且需人工核对。
   自行车车型没有免费又覆盖国产型号的公开结构化 API，所以选了大模型而非网页抓取（手机端反爬与解析都不可靠）。
 - **R8 已开启**：早期因 androidx.work 反射类被裁导致魅族 20 启动闪退而关闭；

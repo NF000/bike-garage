@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="730" viewBox="0 0 1000 730" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="748" viewBox="0 0 1000 748" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif">
   <defs>
     <marker id="a-blue" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto-start-reverse" markerUnits="strokeWidth">
       <path d="M0,0 L8,3 L0,6 Z" fill="#1976D2"/>
@@ -14,7 +14,7 @@
     </marker>
   </defs>
 
-  <rect width="1000" height="730" fill="#F7F9FC"/>
+  <rect width="1000" height="748" fill="#F7F9FC"/>
   <text x="500" y="32" text-anchor="middle" font-size="21" font-weight="bold" fill="#1F2D3D">自行车车库 App — 当前架构</text>
   <text x="500" y="55" text-anchor="middle" font-size="12" fill="#52606D">纯本地离线为主，仅「联网查车型参数」按需联网 · 无后端 · 无服务器 · applicationId com.feige.bikegarage（R8 已开启 / release 正式签名）</text>
 
@@ -64,15 +64,20 @@
   <text x="636" y="174" font-size="11" fill="#263238">地址、模型名、密钥由用户在设置里填写</text>
   <text x="636" y="196" font-size="11" fill="#BF360C">App 不内置端点、不内置密钥；不查询就不联网</text>
 
-  <rect x="620" y="235" width="340" height="205" rx="10" fill="#E8F5E9" stroke="#388E3C" stroke-width="2"/>
+  <rect x="620" y="235" width="340" height="228" rx="10" fill="#E8F5E9" stroke="#388E3C" stroke-width="2"/>
   <text x="636" y="259" font-size="14" font-weight="bold" fill="#1B5E20">③ 手机私有目录（path_provider）</text>
-  <text x="636" y="284" font-size="11" fill="#263238">my_bikes.json　车库数据（原子写）</text>
-  <text x="636" y="306" font-size="11" fill="#263238">bike_images/　用户上传图片</text>
-  <text x="636" y="328" font-size="11" fill="#263238">ride_log.json　每次骑行记录</text>
-  <text x="636" y="350" font-size="11" fill="#263238">maintenance.json　各项保养完成里程</text>
-  <text x="636" y="372" font-size="11" fill="#263238">lookup_config.json　API 密钥（不入库）</text>
-  <text x="636" y="394" font-size="11" fill="#263238">bike_image.png　组件离屏渲染图</text>
-  <text x="636" y="416" font-size="11" fill="#1B5E20">以上全部离线可读写，不经过任何服务器</text>
+  <text x="636" y="281" font-size="11" fill="#263238">my_bikes.json　车库数据（原子写）</text>
+  <text x="636" y="300" font-size="11" fill="#263238">bike_images/　用户上传图片</text>
+  <text x="636" y="319" font-size="11" fill="#263238">ride_log.json　每次骑行记录</text>
+  <text x="636" y="338" font-size="11" fill="#263238">maintenance.json　各项保养完成里程</text>
+  <text x="636" y="357" font-size="11" fill="#263238">lookup_config.json　API 密钥（排除于备份 / 系统云备份 / D2D）</text>
+  <text x="636" y="376" font-size="11" fill="#263238">bike_image.png　组件离屏渲染图</text>
+  <text x="636" y="398" font-size="11" font-weight="bold" fill="#1B5E20">backup_*.zip　导出 / 导入包（走系统分享）</text>
+  <text x="636" y="417" font-size="10" fill="#263238">manifest 带 schemaVersion；合并不覆盖；密钥白名单不进包</text>
+  <text x="636" y="443" font-size="11" fill="#1B5E20">以上全部离线可读写，不经过任何服务器</text>
+
+  <rect x="56" y="428" width="488" height="34" rx="8" fill="#FFF8E1" stroke="#F9A825"/>
+  <text x="68" y="449" font-size="11" fill="#5D4037">备份模块：backup.dart（纯逻辑 / 可测） + backup_io.dart（zip IO / 系统分享 / 文件选择器）</text>
 
   <rect x="40" y="480" width="920" height="190" rx="10" fill="#EDE7F6" stroke="#7B1FA2" stroke-width="2"/>
   <text x="56" y="504" font-size="14" font-weight="bold" fill="#4A148C">④ Android 原生桌面组件（系统桌面进程 · RemoteViews）</text>
@@ -110,4 +115,5 @@
 
   <text x="40" y="694" font-size="11" fill="#455A64">① 用户点「联网查参数」才发起请求　② 模型返回结构化 JSON，预览确认后填表　③ 车库 / 骑行 / 保养 / 密钥读写本地文件　④ widget_helper 写数据并逐个刷新 Provider</text>
   <text x="40" y="712" font-size="11" fill="#455A64">⑤ 车图离屏渲染落盘，RemoteViews 按路径解码（Binder 不能直接传 Bitmap）　⑥ 点击整卡经 HomeWidgetLaunchIntent 带 bikeapp://detail/&lt;id&gt; 回到详情页</text>
+  <text x="40" y="726" font-size="11" fill="#5D4037">⑦ 导出：JSON + 图片打 zip 走系统分享；导入：校验版本 → 合并不覆盖 → 刷新组件。密钥永不进包。</text>
 </svg>

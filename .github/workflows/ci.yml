@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        working-directory: flutter_app
+        run: flutter pub get
+
+      - name: Static analysis
+        working-directory: flutter_app
+        run: flutter analyze
+
+      - name: Unit & widget tests
+        working-directory: flutter_app
+        run: flutter test
+
+      - name: Build release APK
+        working-directory: flutter_app
+        # 无 keystore 时构建脚本自动回退 debug 签名，CI 只验证可构建性
+        run: flutter build apk --release

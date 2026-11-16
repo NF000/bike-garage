@@ -29,8 +29,14 @@
 - **唯一联网点**：只有你主动点「联网查参数」时，才向你自己在设置里填的服务端发一次 HTTPS 请求；
   API Key 明文存于应用私有目录（`lookup_config.json`），**不进代码、不进 APK、不进备份包、不参与系统备份**。
 - **备份包可控**：导出的 zip 由你自行选择保存位置（网盘 / 发给自己 / 本地文件），App 不上传任何数据。
-- **系统备份**：`backup_rules.xml` 只排除联网密钥文件（`lookup_config.json`），
-  避免密钥随系统备份 / ADB 备份流出设备；车库数据本身可被 Android 系统备份机制纳入。
+- **系统备份与换机迁移**：联网密钥 `lookup_config.json` 在 Android 11 及以下由
+  `backup_rules.xml`（`fullBackupContent`）排除；Android 12+ 由 `data_extraction_rules.xml`
+  排除，且同时覆盖**云备份**与**设备间直传（D2D）**——旧的 `fullBackupContent` 规则
+  在 Android 12+ 不影响 D2D 换机直传，必须靠新规则。车库数据本身允许系统备份与迁移。
+- **申请的权限**：`INTERNET`（仅主动查询时用）；`WAKE_LOCK` / `ACCESS_NETWORK_STATE` /
+  `RECEIVE_BOOT_COMPLETED` / `FOREGROUND_SERVICE`（桌面组件依赖的 `home_widget` /
+  WorkManager 合并进来，用于按系统调度刷新组件）。不申请定位、通讯录、短信、相机权限。
+  应用内「我的 → 云设置 → 隐私与权限说明」可直接查看同一份说明。
 
 ### 联网查车型参数（可选功能）
 
@@ -58,10 +64,20 @@
 - 包内：车辆、骑行、保养 JSON + 用户上传的图片；附 `manifest.json` 标注 `schemaVersion` 与导出时间。
 - **不含 `lookup_config.json`**：联网查询的 API Key 只在手机本机，绝不进分享包；导入端也只读白名单文件，被篡改塞进包的密钥不会被读取。
 - 车辆图片以 `bike_images/xxx` 相对路径记录，导入时还原为本机路径，换机可用。
-- **导入是「合并不覆盖」**：只补进本机没有的车辆 / 骑行 / 保养，已有的里程与位置一律保留，绝不回退。导入前弹窗明确告知该策略。
-- 版本校验：包版本高于当前支持时拒绝导入，避免旧 App 写坏新格式；单条坏记录跳过，不拖垮整份备份。
+- **导入是「合并不覆盖」**：只补进本机没有的车辆 / 骑行 / 保养，已有的里程与位置一律保留，绝不回退。
+  取舍：同一辆车在两台设备上都有更新时，本机版本优先，**备份里较新的那条里程会被丢弃**——
+  导入前弹窗明确告知这一条，不隐瞒。
+- 版本校验：包版本高于当前支持时拒绝导入；单条坏记录跳过；超过 50 MB（解压后 300 MB）的包拒绝，防坏包 / zip bomb。
+- 导出端只打包车辆实际引用的图片（剔除孤儿图）、文件名精确到秒、防连点、私有目录最多留 3 份 zip。
 
-完整闭环：导出 → 卸载 / 换机 → 重装 → 导入 → 车库、里程、保养、图片全部回来。
+完整闭环（**已做真机验证**：Pixel_10 模拟器导出 → `pm clear` 模拟重装 → 从 Downloads 选包导入 →
+车库 / 里程原样恢复，见 `docs/screenshots/import_restored.png`）：
+导出 → 卸载 / 换机 → 重装 → 导入 → 车库、里程、保养、图片全部回来。
+
+### 真机截图
+
+`docs/screenshots/` 下的 5 张图均为 Pixel_10 模拟器实跑截取（2026-11-16）：
+首页搜索、车库空态与车辆卡、记骑行弹窗、导入恢复结果、桌面组件外观。
 
 ### 桌面组件展示内容
 
@@ -128,10 +144,19 @@ bicycle/
 │   │   ├── ride_store.dart     # 骑行日志与统计（纯函数可单测）
 │   │   ├── maintenance.dart    # 自行车按里程保养规则（纯函数可单测）
 │   │   ├── ride_actions.dart   # 「记一次骑行」共用交互 + 组件刷新
+│   │   ├── backup.dart         # 备份纯逻辑：打包/解包/版本校验/合并计划（可单测）
+│   │   ├── backup_io.dart      # 备份 IO：读写 zip、系统分享、文件选择器、导入落盘
 │   │   ├── widget_helper.dart  # 离屏渲染车图 + 推送数据到两个 Provider
 │   │   ├── bike_placeholder.dart
-│   │   └── screens/            # home / profile / detail / add_bike / stats / lookup_settings
-│   ├── test/core_test.dart     # 模型、搜索、里程碑、解析容错、保养、骑行统计单元测试
+│   │   └── screens/            # home / profile / detail / add_bike / stats / lookup_settings / privacy
+│   ├── test/
+│   │   ├── core_test.dart      # 模型、搜索、里程碑、解析容错、保养、骑行统计
+│   │   ├── backup_test.dart    # 备份纯逻辑 14 条
+│   │   ├── backup_io_test.dart # 备份 IO 往返 5 条（临时目录真文件读写）
+│   │   └── ui_test.dart        # 6 个页面渲染冒烟 8 条
+│   ├── tools/
+│   │   ├── gen_widget_preview.py  # 组件预览图（按真实布局绘制）
+│   │   └── gen_launcher_icons.py  # 启动图标（自适应 + 各密度）
 │   ├── assets/bikes/           # 车图（仅 vook_one_widget.png 打进 APK，其余为设计素材）
 │   └── android/
 │       ├── app/src/main/
@@ -142,9 +167,13 @@ bicycle/
 │       │   └── proguard-rules.pro            # R8 keep 规则
 │       ├── key.properties      # 【不入库】release 签名口令
 │       └── keystore/           # 【不入库】release 私钥
-├── backend/                    # 【历史原型】FastAPI + 模拟数据，当前 App 不使用
+├── archive/backend-fastapi/    # 【历史原型】FastAPI + 模拟数据，当前 App 不使用
+├── docs/screenshots/           # 真机截图（交付证据）
+├── .github/workflows/ci.yml    # CI：analyze + test + build
 ├── architecture.svg            # 当前架构图（已重画）
 ├── ARCHITECTURE.md             # 架构与数据流
+├── CHANGELOG.md                # 版本变更日志
+├── LICENSE                     # MIT
 └── ENVIRONMENT.md              # 本机工具链版本与踩坑记录
 ```
 
@@ -157,6 +186,8 @@ cd flutter_app
 flutter pub get
 flutter run                       # 真机 / 模拟器
 flutter build apk --release       # 产物 build/app/outputs/flutter-apk/app-release.apk
+flutter build appbundle --release # Google Play 交付格式
+flutter build apk --release --split-per-abi  # 分 ABI，单包更小
 flutter analyze
 flutter test
 ```
@@ -176,7 +207,10 @@ flutter test
 | applicationId / namespace | `com.feige.bikegarage` |
 | release 签名 | 独立 keystore（`android/keystore/bike-release.jks`），口令在 `android/key.properties` |
 | R8 | 已开启 `isMinifyEnabled` + `isShrinkResources`；`proguard-rules.pro` 保留 WorkManager / Room / home_widget / Flutter 反射类 |
-| INTERNET 权限 | 仅用于车型联网查询；debug / profile 重复声明已去掉 |
+| 启动图标 | 自适应图标（`mipmap-anydpi-v26` + foreground/background）+ 各密度方形/圆形图标；启动页品牌主色 + 自行车（脚本 `tools/gen_launcher_icons.py`） |
+| 系统备份 | `fullBackupContent`（Android ≤11）+ `dataExtractionRules`（Android ≥12，云备份与 D2D 均排除密钥） |
+| 权限 | INTERNET（主动查询）+ home_widget 带入的 WorkManager 4 项；无定位 / 通讯录 / 短信 / 相机 |
+| 交付形态 | release APK（universal）、AAB、分 ABI APK；LICENSE（MIT）与 CI 工作流 |
 
 > ⚠️ **私钥与口令绝不入库**（顶层 `.gitignore` 与 `flutter_app/.gitignore` 已拦截 `*.jks`、`key.properties`）。
 > `key.properties` 缺失时构建自动回退 debug 签名，保证 clone 后仍能跑 `flutter run --release`。
