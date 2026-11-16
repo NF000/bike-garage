@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../bike_lookup.dart';
 import '../lookup_config.dart';
 import '../theme.dart';
+import 'privacy_screen.dart';
 
 /// 联网查车型参数的服务设置。
 /// 只接受 OpenAI 兼容的 /chat/completions，密钥保存在手机应用私有目录。
@@ -263,6 +264,16 @@ class _LookupSettingsScreenState extends State<LookupSettingsScreen> {
             onPressed: _clearKey,
             icon: const Icon(Icons.delete_outline, size: 18),
             label: const Text('清空本机配置'),
+          ),
+          const Divider(),
+          TextButton.icon(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => const PrivacyScreen(),
+              ),
+            ),
+            icon: const Icon(Icons.privacy_tip_outlined, size: 18),
+            label: const Text('隐私与权限说明'),
           ),
           const SizedBox(height: 16),
         ],
