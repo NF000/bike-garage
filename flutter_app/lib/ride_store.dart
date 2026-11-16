@@ -97,11 +97,25 @@ class RideStore {
         added++;
       }
     }
+    // 与 add() 共用同一条 500 条上限：导入不能把日志撑爆。
+    // 先按时间倒序再截断，确保被丢弃的是最旧的记录。
+    all.sort((a, b) => b.millis.compareTo(a.millis));
+    if (all.length > _maxEntries) {
+      all.removeRange(_maxEntries, all.length);
+    }
     if (added > 0) await _save(all);
     return added;
   }
 
   // ---- 纯统计函数（可单测，不依赖文件系统） ----
+
+  /// 只保留属于当前车库车辆的骑行记录（纯函数）。
+  /// 删车后统计不应继续把已移除车辆的里程算进来。
+  static List<RideEntry> forBikes(
+    List<RideEntry> entries,
+    Set<String> bikeIds,
+  ) =>
+      entries.where((e) => bikeIds.contains(e.bikeId)).toList();
 
   static int totalKm(List<RideEntry> entries, [String? bikeId]) => entries
       .where((e) => bikeId == null || e.bikeId == bikeId)

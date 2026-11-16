@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../backup.dart';
+import '../backup_io.dart';
 import '../bike_placeholder.dart';
 import '../bike_store.dart';
 import '../local_data.dart';
@@ -26,6 +27,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   List<Bike> _myBikes = [];
   bool _loading = true;
   String? _widgetBikeId;
+  bool _exporting = false; // 防连点：分享面板弹出期间不再触发第二次导出
 
   @override
   void initState() {
@@ -48,6 +50,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   /// 导出备份：打包车库数据 + 图片走系统分享。
   /// 不含联网查询密钥——备份包会被分享出去，密钥只留在本机。
   Future<void> _exportBackup() async {
+    if (_exporting) return;
+    setState(() => _exporting = true);
     try {
       final result = await shareBackup();
       final bikeCount = _myBikes.length;
@@ -65,6 +69,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('导出失败: $e')));
       }
+    } finally {
+      if (mounted) setState(() => _exporting = false);
     }
   }
 
@@ -81,7 +87,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
           content: const Text(
             '从备份包恢复车库数据。采用「合并不覆盖」：'
             '只补进本机没有的车辆、骑行与保养记录，'
-            '已有的里程和位置不会被改动。确定继续？',
+            '已有的里程和位置不会被改动。\n\n'
+            '注意：同一辆车若在两台设备上都有更新，'
+            '本机版本优先，备份里那条较新的里程会被丢弃。确定继续？',
           ),
           actions: [
             TextButton(

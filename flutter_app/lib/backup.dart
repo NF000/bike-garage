@@ -1,25 +1,20 @@
-/// 车库数据导出（纯本地，不联网）。
+/// 车库数据备份——纯逻辑层。
+///
+/// 本文件只做「字节 ↔ 数据结构」的转换：打包、解包、版本校验、合并计划。
+/// 不碰文件系统、不依赖插件，全部可单测。文件读写与系统分享在 backup_io.dart。
 ///
 /// 设计要点：
-/// - 导出包是一个 zip，内含全部车辆 / 骑行 / 保养数据 + 用户上传的图片；
+/// - 导出包是 zip，内含车辆 / 骑行 / 保养 JSON + 用户上传的图片；
 /// - **不含联网查询配置**（lookup_config.json 里有 API Key），
-///   备份包会通过系统分享出去，密钥绝不进包；
-/// - zip 内附 manifest.json 标注 schemaVersion 与导出时间，
-///   为将来导入校验 / 数据迁移留门；
-/// - 车辆图片在 my_bikes.json 里以相对路径 `bike_images/xxx` 记录，
-///   避免把本机绝对路径写死进备份包（换机 / 换包名就失效）。
+///   备份包会走系统分享，密钥绝不进包；白名单在纯函数层强制；
+/// - 附 manifest.json 标注 schemaVersion 与导出时间，为导入校验 / 迁移留门；
+/// - 车辆图片以相对路径 `bike_images/xxx` 记录，换机 / 换包名可用。
 library;
 
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:archive/archive.dart';
-import 'package:file_picker/file_picker.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 
-import 'bike_store.dart';
-import 'maintenance.dart';
 import 'models.dart';
 import 'ride_store.dart';
 
@@ -41,20 +36,80 @@ const Set<String> kBackupAllowedFiles = {
   kBackupMaintenanceFile,
 };
 
-/// 导出结果：zip 文件与包内文件清单，便于 UI 显示与测试断言。
-class BackupResult {
-  final File zipFile;
-  final List<String> entries;
+/// 导入包字节上限（50 MB）。超过直接拒绝，避免大包把内存吃满。
+const int kMaxBackupFileBytes = 50 * 1024 * 1024;
 
-  const BackupResult({required this.zipFile, required this.entries});
+/// 解包后内容上限（300 MB）。用户图片可能较大，但不能任由 zip bomb 撑爆设备。
+const int kMaxBackupUnpackedBytes = 300 * 1024 * 1024;
+
+/// 备份包版本不兼容 / 结构损坏，拒绝导入。
+class BackupFormatException implements Exception {
+  final String message;
+  const BackupFormatException(this.message);
+  @override
+  String toString() => message;
+}
+
+/// 备份包的解析结果（纯数据，不碰文件系统，便于单测）。
+class BackupContents {
+  final int schemaVersion;
+  final Map<String, String> files; // 文件名 → JSON 文本（已过滤白名单）
+  final Map<String, List<int>> images; // 文件名 → 字节（已过滤白名单）
+
+  const BackupContents({
+    required this.schemaVersion,
+    required this.files,
+    required this.images,
+  });
+}
+
+/// 导入计划：合并后的数据与统计（纯函数产物）。
+class RestorePlan {
+  final List<Bike> bikes; // 合并后的完整车辆列表（含本地）
+  final List<int> rideIndexes; // 备份骑行中需要补进本地的下标
+  final Map<String, int> maintenance; // 备份保养中需要补进本地的条目
+  final int bikesAdded;
+  final int ridesAdded;
+  final int maintenanceAdded;
+  final int imagesRestored; // 计划值；实际写入数以 ImportSummary 为准
+
+  const RestorePlan({
+    required this.bikes,
+    required this.rideIndexes,
+    required this.maintenance,
+    required this.bikesAdded,
+    required this.ridesAdded,
+    required this.maintenanceAdded,
+    required this.imagesRestored,
+  });
+}
+
+/// 导入结果统计，供 UI 显示「恢复了 N 辆车 / N 条骑行」。
+class ImportSummary {
+  final int bikesAdded;
+  final int ridesAdded;
+  final int maintenanceAdded;
+  final int imagesRestored;
+
+  const ImportSummary({
+    required this.bikesAdded,
+    required this.ridesAdded,
+    required this.maintenanceAdded,
+    required this.imagesRestored,
+  });
+
+  @override
+  String toString() =>
+      '新增 $bikesAdded 辆车 · $ridesAdded 条骑行 · '
+      '$maintenanceAdded 条保养 · $imagesRestored 张图';
 }
 
 /// 把 [files]（文件名 → 原始 JSON 文本）与 [images] 打包成 zip 字节。
 ///
-/// 这是纯函数，不碰文件系统，便于单测：
-/// - 每个 JSON 原样写入 zip（保留 store 自己的容错格式）；
+/// 纯函数，不碰文件系统：
+/// - 白名单过滤，密钥即使被误传也进不了包；
 /// - 用户图片按 [images] 里的相对名放进 bike_images/；
-/// - 附 manifest.json 记录版本、时间、文件清单；
+/// - manifest.json 记录版本、时间、文件清单；
 /// - 车辆 JSON 里的绝对路径改写为相对名（见 [_relativizeBikeImages]）。
 List<int> buildBackupArchive({
   required Map<String, String> files,
@@ -64,7 +119,6 @@ List<int> buildBackupArchive({
 }) {
   final archive = Archive();
 
-  // 白名单过滤：只有允许的 JSON 才进包，密钥配置即使被误传也会被挡住。
   final allowed = <String, String>{};
   for (final entry in files.entries) {
     if (kBackupAllowedFiles.contains(entry.key)) {
@@ -72,8 +126,7 @@ List<int> buildBackupArchive({
     }
   }
 
-  // 清单：导入端据此判断版本兼容、有哪些图片要还原。
-  // 用过滤后的 allowed，避免清单列出包里并不存在的密钥文件。
+  // 清单用过滤后的 allowed，避免列出包里并不存在的密钥文件。
   final manifest = <String, dynamic>{
     'schemaVersion': kBackupSchemaVersion,
     'appVersion': appVersion,
@@ -125,7 +178,7 @@ String _relativizeBikeImages(String rawJson) {
   }
 }
 
-/// 从图片绝对路径取出安全的文件名（防目录穿越）。
+/// 从图片路径取出安全的文件名（防目录穿越）。
 String? _safeImageName(String path) {
   final name = path.split(RegExp(r'[/\\]')).lastWhere((s) => s.isNotEmpty,
       orElse: () => '');
@@ -133,115 +186,43 @@ String? _safeImageName(String path) {
   return name;
 }
 
-/// 读取应用目录下的备份源数据，打包成 zip 文件返回。
-/// 缺失的文件跳过（例如从未记过骑行就没有 ride_log.json）。
-/// 密钥文件 lookup_config.json 永远不读、不进包。
-Future<BackupResult> createBackupZip() async {
-  final docs = await getApplicationDocumentsDirectory();
-  final files = <String, String>{};
-  for (final name in kBackupAllowedFiles) {
-    final f = File('${docs.path}/$name');
-    if (await f.exists()) {
-      files[name] = await f.readAsString();
-    }
+/// 解出车辆 JSON 里实际引用的图片文件名集合（供导出端剔除孤儿图）。
+/// 纯函数，不碰文件系统。
+Set<String> referencedImageNames(String? rawBikesJson) {
+  final names = <String>{};
+  final bikes = parseBackupBikes(rawBikesJson);
+  for (final bike in bikes) {
+    final img = bike.image;
+    if (img == null || img.isEmpty || img.startsWith('assets/')) continue;
+    final name = _safeImageName(img);
+    if (name != null) names.add(name);
   }
-
-  final images = <String, List<int>>{};
-  final imgDir = Directory('${docs.path}/$kBackupImagesDir');
-  if (await imgDir.exists()) {
-    await for (final entity in imgDir.list()) {
-      if (entity is File) {
-        final name = _safeImageName(entity.path);
-        if (name != null) images[name] = await entity.readAsBytes();
-      }
-    }
-  }
-
-  final now = DateTime.now();
-  final bytes = buildBackupArchive(files: files, images: images, now: now);
-  final out = File('${docs.path}/bike_backup_${_stamp(now)}.zip');
-  await out.writeAsBytes(bytes, flush: true);
-  return BackupResult(zipFile: out, entries: [
-    'manifest.json',
-    ...files.keys,
-    ...images.keys.map((n) => '$kBackupImagesDir/$n'),
-  ]);
+  return names;
 }
 
-String _stamp(DateTime t) {
-  String two(int n) => n.toString().padLeft(2, '0');
-  return '${t.year}${two(t.month)}${two(t.day)}_${two(t.hour)}${two(t.minute)}';
-}
-
-/// 生成备份包并交给系统分享（微信 / 网盘 / 保存到文件均可）。
-/// 返回包内文件清单，供 UI 显示「已备份 N 辆车 / N 张图」。
-/// 分享被取消不算错误，仍视为导出成功（ zip 已落盘）。
-Future<BackupResult> shareBackup() async {
-  final result = await createBackupZip();
-  final name = result.zipFile.path.split(RegExp(r'[/\\]')).last;
-  await SharePlus.instance.share(
-    ShareParams(
-      files: [XFile(result.zipFile.path, name: name, mimeType: 'application/zip')],
-      subject: '自行车车库备份',
-      text: '车库数据备份包（不含联网查询密钥）',
-    ),
-  );
-  return result;
-}
-
-// ============================================================================
-// 导入
-// ============================================================================
-
-/// 备份包的解析结果（纯数据，不碰文件系统，便于单测）。
-class BackupContents {
-  final int schemaVersion;
-  final Map<String, String> files; // 文件名 → JSON 文本（已过滤白名单）
-  final Map<String, List<int>> images; // 文件名 → 字节（已过滤白名单）
-
-  const BackupContents({
-    required this.schemaVersion,
-    required this.files,
-    required this.images,
-  });
-}
-
-/// 导入计划：合并后的数据与统计（纯函数产物）。
-class RestorePlan {
-  final List<Bike> bikes; // 合并后的完整车辆列表（含本地）
-  final List<int> rideIndexes; // 备份骑行中需要补进本地的下标
-  final Map<String, int> maintenance; // 备份保养中需要补进本地的条目
-  final int bikesAdded;
-  final int ridesAdded;
-  final int maintenanceAdded;
-  final int imagesRestored;
-
-  const RestorePlan({
-    required this.bikes,
-    required this.rideIndexes,
-    required this.maintenance,
-    required this.bikesAdded,
-    required this.ridesAdded,
-    required this.maintenanceAdded,
-    required this.imagesRestored,
-  });
-}
-
-/// 备份包版本不兼容 / 结构损坏，拒绝导入。
-class BackupFormatException implements Exception {
-  final String message;
-  const BackupFormatException(this.message);
-  @override
-  String toString() => message;
-}
-
-/// 解析备份包字节，校验版本与白名单。纯函数。
+/// 解析备份包字节，校验版本、白名单与体积。纯函数。
 ///
 /// 只认 [kBackupAllowedFiles] 里的数据文件与 bike_images/ 下的图片，
 /// 即使有人篡改了包塞进 lookup_config.json（密钥），这里也不会读出来。
 /// 版本高于当前支持则拒绝（避免用旧 App 写坏新格式数据）。
 BackupContents parseBackupArchive(List<int> bytes) {
+  if (bytes.length > kMaxBackupFileBytes) {
+    throw const BackupFormatException('备份包超过 50 MB，拒绝导入');
+  }
   final archive = ZipDecoder().decodeBytes(bytes);
+
+  // 二次防御：解包后总大小超过上限就拒绝写入（zip bomb 兜底）。
+  final unpacked = archive.files.fold<int>(
+    0,
+    (sum, f) {
+      final content = f.content;
+      return sum + (content is List<int> ? content.length : 0);
+    },
+  );
+  if (unpacked > kMaxBackupUnpackedBytes) {
+    throw const BackupFormatException('备份包解压后超过 300 MB，拒绝导入');
+  }
+
   final manifestFile = archive.findFile('manifest.json');
   if (manifestFile == null) {
     throw const BackupFormatException('备份包缺少 manifest.json');
@@ -412,95 +393,4 @@ Map<String, int> parseBackupMaintenance(String? raw) {
   } catch (_) {
     return const {};
   }
-}
-
-/// 导入结果统计，供 UI 显示「恢复了 N 辆车 / N 条骑行」。
-class ImportSummary {
-  final int bikesAdded;
-  final int ridesAdded;
-  final int maintenanceAdded;
-  final int imagesRestored;
-  const ImportSummary({
-    required this.bikesAdded,
-    required this.ridesAdded,
-    required this.maintenanceAdded,
-    required this.imagesRestored,
-  });
-
-  @override
-  String toString() =>
-      '新增 $bikesAdded 辆车 · $ridesAdded 条骑行 · '
-      '$maintenanceAdded 条保养 · $imagesRestored 张图';
-}
-
-/// 让用户从系统文件选择器挑一个备份 zip，返回路径；取消返回 null。
-Future<String?> pickBackupFile() async {
-  final files = await FilePicker.pickFiles(
-    type: FileType.custom,
-    allowedExtensions: const ['zip'],
-  );
-  if (files.isEmpty) return null;
-  return files.first.path;
-}
-
-/// 执行导入：解析 → 计算合并计划 → 还原图片 → 落盘。
-///
-/// 全程「合并不覆盖」，绝不删本地数据、绝不覆盖已有里程。
-/// 密钥文件即使被篡改塞进包里也不会被读取（parseBackupArchive 白名单保证）。
-Future<ImportSummary> importBackupZip(String zipPath) async {
-  final bytes = await File(zipPath).readAsBytes();
-  final contents = parseBackupArchive(bytes);
-  final docs = await getApplicationDocumentsDirectory();
-
-  final localBikes = await BikeStore.load();
-  final localRides = await RideStore.load();
-  final localMaintenance = await MaintenanceStore.load();
-
-  final plan = planRestore(
-    localBikes: localBikes,
-    backupBikes: parseBackupBikes(contents.files[kBackupBikesFile]),
-    backupRides: parseBackupRides(contents.files[kBackupRidesFile]),
-    localRides: localRides,
-    localMaintenance: localMaintenance,
-    backupMaintenance:
-        parseBackupMaintenance(contents.files[kBackupMaintenanceFile]),
-    availableImages: contents.images.keys.toSet(),
-    documentsPath: docs.path,
-  );
-
-  // 还原图片：只写计划里引用的那几张，且本地已存在同名文件就不覆盖
-  final imgDir = Directory('${docs.path}/$kBackupImagesDir');
-  // 从合并结果反推实际新增车引用的图片名，只还原这些，不动本地已有文件
-  final referenced = <String>{};
-  for (final bike in plan.bikes) {
-    final img = bike.image;
-    if (img != null && img.startsWith('${docs.path}/$kBackupImagesDir/')) {
-      referenced.add(_safeImageName(img) ?? '');
-    }
-  }
-  if (referenced.isNotEmpty) {
-    if (!await imgDir.exists()) await imgDir.create(recursive: true);
-    for (final name in referenced) {
-      if (name.isEmpty || !contents.images.containsKey(name)) continue;
-      final dest = File('${imgDir.path}/$name');
-      if (await dest.exists()) continue; // 不覆盖本地已有图片
-      await dest.writeAsBytes(contents.images[name]!, flush: true);
-    }
-  }
-
-  // 落盘：车辆整表写入（含本地 + 新增），骑行/保养只补新增
-  if (plan.bikesAdded > 0) {
-    await BikeStore.saveAndReload(plan.bikes);
-  }
-  final backupRides = parseBackupRides(contents.files[kBackupRidesFile]);
-  final ridesToAdd = plan.rideIndexes.map((i) => backupRides[i]).toList();
-  await RideStore.mergeFrom(ridesToAdd);
-  await MaintenanceStore.mergeFrom(plan.maintenance);
-
-  return ImportSummary(
-    bikesAdded: plan.bikesAdded,
-    ridesAdded: plan.ridesAdded,
-    maintenanceAdded: plan.maintenanceAdded,
-    imagesRestored: plan.imagesRestored,
-  );
 }

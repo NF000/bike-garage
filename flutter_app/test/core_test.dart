@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:bike_showcase/bike_lookup.dart';
-import 'package:bike_showcase/local_data.dart';
-import 'package:bike_showcase/lookup_config.dart';
-import 'package:bike_showcase/maintenance.dart';
-import 'package:bike_showcase/models.dart';
-import 'package:bike_showcase/odo_goal.dart';
-import 'package:bike_showcase/ride_store.dart';
+import 'package:bike_garage/bike_lookup.dart';
+import 'package:bike_garage/local_data.dart';
+import 'package:bike_garage/lookup_config.dart';
+import 'package:bike_garage/maintenance.dart';
+import 'package:bike_garage/models.dart';
+import 'package:bike_garage/odo_goal.dart';
+import 'package:bike_garage/ride_store.dart';
 
 void main() {
   group('里程进度条目标（Dart 单点公式）', () {

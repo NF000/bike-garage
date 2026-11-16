@@ -1,9 +1,9 @@
 import 'dart:convert';
 
 import 'package:archive/archive.dart';
-import 'package:bike_showcase/backup.dart';
-import 'package:bike_showcase/models.dart';
-import 'package:bike_showcase/ride_store.dart';
+import 'package:bike_garage/backup.dart';
+import 'package:bike_garage/models.dart';
+import 'package:bike_garage/ride_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

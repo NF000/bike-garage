@@ -94,14 +94,6 @@ class LookupConfigStore {
     return f;
   }
 
-  /// 尽力把密钥文件权限收紧到 0600（仅属主可读写），失败不影响主流程。
-  static Future<void> _hardenPermissions(File f) async {
-    if (!Platform.isAndroid && !Platform.isLinux && !Platform.isMacOS) return;
-    try {
-      await Process.run('chmod', ['600', f.path]);
-    } catch (_) {}
-  }
-
   static Future<LookupConfig> load() async {
     try {
       final f = await _resolveFile();
@@ -123,7 +115,8 @@ class LookupConfigStore {
     final tmp = File('${f.path}.tmp');
     await tmp.writeAsString(jsonEncode(config.toJson()));
     await tmp.rename(f.path);
-    await _hardenPermissions(f);
+    // 不额外 chmod：Android 应用私有目录按 UID 隔离，外部进程读不到，
+    // 起子进程跑 chmod 只是多一次调用 + 一次静默失败（安全剧场）。
   }
 
   static Future<void> clear() async {

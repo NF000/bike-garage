@@ -70,7 +70,10 @@ class _StatsScreenState extends State<StatsScreen> {
     final maxCategory = _categoryCount.values.isEmpty
         ? 0
         : _categoryCount.values.reduce((a, b) => a > b ? a : b);
-    final recent = RideStore.recent(_rides, limit: 6);
+    // 口径：只统计当前车库里的车。删车后骑行日志还在，但不该继续计入累计里程。
+    final garageRides =
+        RideStore.forBikes(_rides, bikes.map((b) => b.id).toSet());
+    final recent = RideStore.recent(garageRides, limit: 6);
 
     return Scaffold(
       appBar: AppBar(title: const Text('车库统计')),
@@ -97,16 +100,16 @@ class _StatsScreenState extends State<StatsScreen> {
           Row(
             children: [
               StatTile(label: '累计骑行',
-                  value: '${RideStore.totalKm(_rides)}', unit: 'km',
+                  value: '${RideStore.totalKm(garageRides)}', unit: 'km',
                   icon: Icons.directions_bike_outlined),
               const SizedBox(width: 10),
               StatTile(label: '本月骑行',
-                  value: '${RideStore.monthKm(_rides, DateTime.now())}',
+                  value: '${RideStore.monthKm(garageRides, DateTime.now())}',
                   unit: 'km',
                   icon: Icons.calendar_month_outlined),
               const SizedBox(width: 10),
               StatTile(label: '骑行次数',
-                  value: '${RideStore.rideCount(_rides)}', unit: '次',
+                  value: '${RideStore.rideCount(garageRides)}', unit: '次',
                   icon: Icons.format_list_numbered_outlined),
             ],
           ),

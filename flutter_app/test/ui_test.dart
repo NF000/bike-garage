@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:bike_showcase/local_data.dart';
-import 'package:bike_showcase/screens/add_bike_screen.dart';
-import 'package:bike_showcase/screens/detail_screen.dart';
-import 'package:bike_showcase/screens/home_screen.dart';
-import 'package:bike_showcase/screens/lookup_settings_screen.dart';
-import 'package:bike_showcase/screens/profile_screen.dart';
-import 'package:bike_showcase/screens/stats_screen.dart';
+import 'package:bike_garage/local_data.dart';
+import 'package:bike_garage/screens/add_bike_screen.dart';
+import 'package:bike_garage/screens/detail_screen.dart';
+import 'package:bike_garage/screens/home_screen.dart';
+import 'package:bike_garage/screens/lookup_settings_screen.dart';
+import 'package:bike_garage/screens/profile_screen.dart';
+import 'package:bike_garage/screens/privacy_screen.dart';
+import 'package:bike_garage/screens/stats_screen.dart';
 
 /// 页面渲染冒烟测试：
 /// 模拟器（核显 + SwiftShader）连续段错误无法实测，改用 widget 测试
@@ -151,6 +152,19 @@ void main() {
       expect(find.text('API Key'), findsOneWidget);
       expect(find.text('测试连接'), findsOneWidget);
       expect(find.text('保存'), findsOneWidget);
+      expect(find.text('隐私与权限说明'), findsOneWidget);
+    });
+  });
+
+  group('隐私说明 PrivacyScreen', () {
+    testWidgets('渲染隐私要点与权限清单', (tester) async {
+      await pumpPage(tester, const PrivacyScreen());
+
+      expect(find.text('隐私与权限说明'), findsOneWidget);
+      expect(find.text('一句话'), findsOneWidget);
+      expect(find.text('唯一的联网点'), findsOneWidget);
+      expect(find.text('系统备份与换机迁移'), findsOneWidget);
+      expect(find.text('申请了哪些权限'), findsOneWidget);
     });
   });
 }
