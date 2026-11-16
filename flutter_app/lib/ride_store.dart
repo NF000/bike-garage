@@ -84,6 +84,23 @@ class RideStore {
     await tmp.rename(f.path);
   }
 
+  /// 合并写入骑行记录（供备份导入使用）。按 (bikeId, millis, km) 去重，
+  /// 已有的不重复添加。返回实际新增条数。
+  static Future<int> mergeFrom(List<RideEntry> incoming) async {
+    final all = await load();
+    final seen = all.map((e) => '${e.bikeId}|${e.millis}|${e.km}').toSet();
+    var added = 0;
+    for (final e in incoming) {
+      final key = '${e.bikeId}|${e.millis}|${e.km}';
+      if (seen.add(key)) {
+        all.add(e);
+        added++;
+      }
+    }
+    if (added > 0) await _save(all);
+    return added;
+  }
+
   // ---- 纯统计函数（可单测，不依赖文件系统） ----
 
   static int totalKm(List<RideEntry> entries, [String? bikeId]) => entries

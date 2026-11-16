@@ -68,6 +68,54 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  /// 导入备份：选 zip → 校验 → 合并不覆盖 → 刷新页面。
+  /// 必须先让用户确认策略，避免误以为会覆盖出「恢复出厂」效果。
+  Future<void> _importBackup() async {
+    try {
+      final path = await pickBackupFile();
+      if (path == null || !mounted) return; // 用户取消 / 页面已销毁
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('导入备份'),
+          content: const Text(
+            '从备份包恢复车库数据。采用「合并不覆盖」：'
+            '只补进本机没有的车辆、骑行与保养记录，'
+            '已有的里程和位置不会被改动。确定继续？',
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('取消')),
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('导入')),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+
+      final summary = await importBackupZip(path);
+      if (!mounted) return;
+      widget.onBikesChanged();
+      await _reload();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('导入完成：$summary')),
+      );
+    } on BackupFormatException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('导入失败：${e.message}')));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('导入失败: $e')));
+      }
+    }
+  }
+
   Future<void> _setWidget(Bike bike) async {
     try {
       await updateBikeWidget(bike);
@@ -134,6 +182,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
             tooltip: '导出备份',
             icon: const Icon(Icons.backup_outlined),
             onPressed: _exportBackup,
+          ),
+          IconButton(
+            tooltip: '导入备份',
+            icon: const Icon(Icons.restore_outlined),
+            onPressed: _importBackup,
           ),
           IconButton(
             tooltip: '联网查询设置',

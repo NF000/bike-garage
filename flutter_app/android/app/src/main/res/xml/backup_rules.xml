@@ -1,10 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   系统备份/还原规则：
-  联网查询的 API 密钥（应用私有目录内的 lookup_config.json）不参与备份，
-  避免换机迁移或 ADB 备份时把密钥带出设备。
+  联网查询的 API 密钥不参与系统备份，避免 ADB 备份 / 换机迁移时把密钥带出设备。
+
+  路径纠正说明（2026-11-16）：
+  path_provider 的 getApplicationSupportDirectory() 在 Android 上映射到
+  Context.getFilesDir()，即 /data/data/<pkg>/files；full-backup-content 的
+  domain="file" 正是相对这个目录。因此密钥文件的真实相对路径是
+  "lookup_config.json"。旧规则写成 support/ 与 Documents/ 是不生效的。
 -->
 <full-backup-content>
-    <exclude domain="file" path="support/lookup_config.json" />
-    <exclude domain="file" path="Documents/lookup_config.json" />
+    <exclude domain="file" path="lookup_config.json" />
+    <!-- 早期版本曾把配置写在文档目录，读取时会自动迁移；这里一并排除，双保险。 -->
+    <exclude domain="file" path="app_flutter/lookup_config.json" />
 </full-backup-content>

@@ -110,6 +110,25 @@ class MaintenanceStore {
       String bikeId, String ruleKey, int odoKm) async {
     final data = await load();
     data['$bikeId|$ruleKey'] = odoKm;
+    await _save(data);
+  }
+
+  /// 合并保养记录（供备份导入使用）：本地已有 key 保留本地值（不覆盖），
+  /// 只补进本地没有的条目。返回实际新增条数。
+  static Future<int> mergeFrom(Map<String, int> incoming) async {
+    final data = await load();
+    var added = 0;
+    for (final entry in incoming.entries) {
+      if (!data.containsKey(entry.key)) {
+        data[entry.key] = entry.value;
+        added++;
+      }
+    }
+    if (added > 0) await _save(data);
+    return added;
+  }
+
+  static Future<void> _save(Map<String, int> data) async {
     final f = await _file();
     final tmp = File('${f.path}.tmp');
     await tmp.writeAsString(jsonEncode(data));

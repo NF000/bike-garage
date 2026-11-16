@@ -92,6 +92,18 @@ class BikeStore {
     _cache = [...bikes];
   }
 
+  /// 直接写入磁盘并刷新内存缓存（供备份导入使用）。
+  /// 与 save 的区别：save 会保留调用方传入的列表语义，这里额外做一次 load
+  /// 校验写入结果——导入是低频高危操作，宁可多读一次也要确认落盘正确。
+  static Future<List<Bike>> saveAndReload(List<Bike> bikes) async {
+    await save(bikes);
+    _cache = null;
+    return load();
+  }
+
+  /// 清空内存缓存，强制下次 load 重新读盘（导入 / 外部改动后调用）。
+  static void invalidateCache() => _cache = null;
+
   /// 从内置车型目录加入车库：保留全部字段，只标记为自定义，
   /// 避免各处手工 new Bike(...) 时漏掉 location / odometerKm 等新字段。
   static Future<void> addFromCatalog(Bike bike) =>
