@@ -133,11 +133,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   Future<void> _setWidget(Bike bike) async {
     try {
       // 走 AppActions：写原生绑定后 bump 绑定版本号，「桌面组件中」角标与
-      // 首页 hero 才会立刻切到这辆车。
-      await ref.read(appActionsProvider).setWidgetBike(bike);
+      // 首页 hero 才会立刻切到这辆车。返回值说明刷新结果（0 个 = 桌面没组件）。
+      final result = await ref.read(appActionsProvider).setWidgetBike(bike);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('已设为桌面组件，长按桌面空白处可添加')),
+        SnackBar(content: Text(result.message)),
       );
     } catch (e) {
       if (mounted) {

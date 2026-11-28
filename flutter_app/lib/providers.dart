@@ -234,9 +234,13 @@ class AppActions {
   /// 必须走这里而不是在页面里直接调 updateBikeWidget：写进原生的是
   /// widget_bike_id，只有 bump 绑定版本号，读端才会重新取绑定车，
   /// 否则首页 hero 与「桌面组件中」角标会一直停在旧车，直到下次车库写入。
-  Future<void> setWidgetBike(Bike bike) async {
-    await updateBikeWidget(bike);
+  ///
+  /// 返回同步结果：界面据此区分「已刷新 N 个组件」「桌面上还没添加组件」
+  /// 「刷新失败」，不再一律弹「已更新」。
+  Future<WidgetUpdateResult> setWidgetBike(Bike bike) async {
+    final result = await updateBikeWidget(bike);
     _ref.read(widgetBindingRevisionProvider.notifier).bump();
+    return result;
   }
 
   /// 备份导入：底层会重建缓存，这里额外 bump 让各页面重取。

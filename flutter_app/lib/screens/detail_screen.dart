@@ -591,10 +591,12 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
             onPressed: () async {
               // 走 AppActions：写原生绑定后还要 bump 绑定版本号，
               // 否则首页 hero 与「桌面组件中」角标不会跟着变。
-              await ref.read(appActionsProvider).setWidgetBike(bike);
+              // 返回值说明「刷了几个 / 桌面上没组件 / 为什么失败」。
+              final result =
+                  await ref.read(appActionsProvider).setWidgetBike(bike);
               if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('桌面组件已更新')),
+                  SnackBar(content: Text(result.message)),
                 );
               }
             },

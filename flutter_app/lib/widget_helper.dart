@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MethodChannel, MissingPluginException;
 import 'package:home_widget/home_widget.dart';
 import 'bike_placeholder.dart';
 import 'image_lift.dart';
@@ -10,12 +11,38 @@ import 'models.dart';
 import 'odo_goal.dart';
 
 /// 与 Android 端 receiver 类名保持一致。
-/// 两个尺寸的组件是两个独立的 AppWidgetProvider，
-/// 必须逐个发 APPWIDGET_UPDATE，否则没被点名的那一个会一直显示旧数据。
+/// 只在「直刷通道不可用」时作为兜底用（见 [updateBikeWidget] 的说明）。
 const List<String> kWidgetReceivers = <String>[
   'BikeWidgetReceiver', // 标准版 4x2
   'BikeWidgetReceiverSmall', // 紧凑版 2x2
 ];
+
+/// 直刷通道：由 MainActivity 直接调 AppWidgetManager.updateAppWidget，
+/// 不经过「给自己组件发广播」这条路（那条路在国产 ROM 上会被吞，见 updateBikeWidget）。
+const MethodChannel _widgetChannel =
+    MethodChannel('com.feige.bikegarage/widget');
+
+/// 一次组件同步的结果。
+///
+/// 以前无论成功失败都弹「桌面组件已更新」，用户遇到刷新失效时拿不到任何信息；
+/// 现在把「刷了几个实例 / 为什么失败」返回给界面。
+class WidgetUpdateResult {
+  /// 实际刷新的组件实例数；0 表示桌面上还没添加组件。
+  final int placed;
+
+  /// 非空表示同步过程中出错（数据可能已保存，但桌面没刷出来）。
+  final String? error;
+
+  const WidgetUpdateResult({required this.placed, this.error});
+
+  bool get ok => error == null;
+
+  String get message {
+    if (error != null) return '组件更新失败：$error';
+    if (placed > 0) return '桌面组件已更新（$placed 个）';
+    return '已保存，但桌面还没添加组件：长按桌面空白处 → 小组件 → 选「自行车」';
+  }
+}
 
 /// 内置车的图片走 Android 静态透明资源，不经过离屏渲染。
 /// 这样浅色玻璃组件不会踩到渲染产物的白底，也省掉每次解码开销。
@@ -168,6 +195,9 @@ Map<String, String> buildWidgetData(
     'bike_name': bike.displayName,
     'bike_category': bike.category,
     'bike_location': bike.location,
+    // 停车位置（临时打点）：组件状态行优先显示它——「车现在停在哪」是用户
+    // 记完就想在桌面上看到的信息，早期只推常驻位置，记完停车位置组件毫无变化。
+    'bike_parked_at': bike.parkedAt,
     'bike_odo_km': '${bike.odometerKm}',
     'bike_odo_goal': '${odo.goal}',
     'bike_odo_progress': '${odo.percent}',
@@ -196,13 +226,22 @@ Map<String, String> buildWidgetData(
   return data;
 }
 
-/// 把某辆车推送到桌面小组件（图片离线渲染，数据保存在手机本地）
-Future<void> updateBikeWidget(
+/// 把某辆车推送到桌面小组件（图片离线渲染，数据保存在手机本地）。
+///
+/// 刷新走两条路：
+/// 1. **直刷（主路）**：`com.feige.bikegarage/widget` 通道 → MainActivity →
+///    `AppWidgetManager.updateAppWidget`，不依赖广播；
+/// 2. **插件广播（兜底）**：直刷通道不可用时才用 home_widget 的 `updateWidget`。
+///
+/// 为什么不只用插件那条：它只是给接收器 `sendBroadcast`，而组件接收器是
+/// `exported="false"`；MagicOS / EMUI 上这种「自己发给自己组件」的广播会被吞，
+/// 表现就是第一次显示正常、之后点「更新 / 设为桌面组件」毫无反应且没有任何报错。
+Future<WidgetUpdateResult> updateBikeWidget(
   Bike bike, {
   List<MaintenanceItem>? maintenanceItems,
 }) async {
   // 浏览器测试模式没有桌面组件，连离屏渲染都不要尝试（插件会报错并拖慢 2 秒）。
-  if (kIsWeb) return;
+  if (kIsWeb) return const WidgetUpdateResult(placed: 0);
   final builtin = isBuiltInWidgetImage(bike.image);
   String? imagePath;
   try {
@@ -240,15 +279,36 @@ Future<void> updateBikeWidget(
       await HomeWidget.saveWidgetData('bike_image', imagePath ?? '');
     }
 
-    // 两个尺寸的组件都要刷新，各自是独立的 Provider
-    for (final receiver in kWidgetReceivers) {
-      await HomeWidget.updateWidget(
-        name: receiver,
-        androidName: receiver,
-        iOSName: 'BikeWidget',
-      );
+    // 直刷：把同一份数据直接交给主进程渲染，不经过广播。
+    // bike_image 不在 buildWidgetData 里（图片路径由上面的落盘逻辑决定），
+    // 这里回读一次已存路径，保证「直刷的画面」与「系统 onUpdate 的画面」完全一致。
+    final payload = Map<String, String>.from(data)
+      ..['bike_image'] =
+          await HomeWidget.getWidgetData<String>('bike_image') ?? '';
+    int placed;
+    try {
+      placed = await _widgetChannel.invokeMethod<int>(
+            'refresh',
+            {'data': payload},
+          ) ??
+          -1;
+    } on MissingPluginException {
+      // 非 Android（测试 / 未来 iOS）没有这条通道，回退插件广播
+      placed = -1;
     }
+    if (placed < 0) {
+      for (final receiver in kWidgetReceivers) {
+        await HomeWidget.updateWidget(
+          name: receiver,
+          androidName: receiver,
+          iOSName: 'BikeWidget',
+        );
+      }
+      placed = 0;
+    }
+    return WidgetUpdateResult(placed: placed);
   } catch (e) {
     debugPrint('更新桌面组件失败（非 Android/iOS 平台可忽略）: $e');
+    return WidgetUpdateResult(placed: 0, error: e.toString());
   }
 }

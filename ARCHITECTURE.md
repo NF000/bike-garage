@@ -75,7 +75,7 @@ flowchart TB
 | 骑行 / 保养 | 纯 Dart + JSON | `lib/ride_store.dart`、`lib/maintenance.dart`、`lib/ride_actions.dart` | 骑行日志含花费；部件保养项各自持有已跑公里 + 里程阈值与上次保养时间 + 天数阈值；`maintenanceStatus(it, now)` 单点算双轴「谁先到算谁」，一次骑行里程只摊到该车所有项目，组件/首页/详情/通知共用同一判定 |
 | 到期通知 | flutter_local_notifications + workmanager | `lib/notification_content.dart`、`lib/notification_service.dart` | 纯逻辑（聚合文案 / 稳定哈希 / 指纹去重）与 IO 分层；每日后台读本地 JSON 判定到期；**通知权限由用户主动开启**（车库页提示条 → 点才申请，启动不弹）；通知 payload 只带车 id，点击走 go_router 深链 |
 | 车库读写编排 | 纯 Dart（不依赖 BuildContext） | `lib/garage_actions.dart` | 加入车库去重、删车时组件回退、保存后孤儿图清理与按条件刷组件、表单构车；从各 Screen 抽出，可单测 |
-| 组件桥 | `home_widget` 0.9.2+1 | `lib/widget_helper.dart` | 按真实宽高比离屏渲染车图、写 SharedPreferences、刷新两个 Provider；`buildWidgetData` 为纯函数，数据组装可单测 |
+| 组件桥 | `home_widget` 0.9.2+1 + 自定义直刷通道 | `lib/widget_helper.dart`、`MainActivity.kt` | 按真实宽高比离屏渲染车图、写 SharedPreferences；刷新走 `com.feige.bikegarage/widget` 直调 `AppWidgetManager.updateAppWidget`（不依赖广播）；`buildWidgetData` 为纯函数，数据组装可单测；返回刷新实例数供界面提示 |
 | 进度语义 | 纯 Dart | `lib/odo_goal.dart` | 唯一的进度语义来源：`odoProgress()` 一次给出目标 / 周期起点 / 比例 / 剩余。App hero 吃 `fraction`，原生组件吃 `percent`（经 `bike_odo_progress`），两端都不自己算百分比 |
 | 异步渲染判据 | 纯 Dart | `lib/async_ui.dart` | `isFirstLoad` / `firstLoadPending`：页面整页门禁只看有没有值、有没有错，不看 `isLoading`，避免写操作引发的重算把整页刷成骨架 |
 | 桌面组件 | Kotlin AppWidgetProvider + RemoteViews | `BikeWidgetReceiver.kt`、`res/layout/*.xml` | 浅蓝白玻璃卡：读数据填控件、亮蓝进度、车辆图、3 个圆钮各带 action 深链；内置白车离屏渲染时替换为带轮廓的浅底专用图 |
@@ -133,6 +133,13 @@ flowchart TB
   投影因此不能运行时绘制，改为烘焙进 PNG。
 - **双 Provider 而非单 Provider 自适应**：两个尺寸各有独立布局与 receiver，逻辑共用一个基类，
   刷新时必须循环通知两次。
+- **组件刷新不靠广播**：`home_widget.updateWidget` 在原生侧只是给接收器
+  `sendBroadcast`，接收器是 `exported="false"`，在 MagicOS / EMUI 上这种自我广播会被吞
+  （症状：首次添加组件正常，之后主动刷新全无反应且无报错）。现在 Dart 写完数据后走
+  `com.feige.bikegarage/widget` 通道，MainActivity 直接
+  `AppWidgetManager.updateAppWidget` 推送；渲染逻辑抽成 `buildWidgetViews`，
+  系统 `onUpdate` 与直刷共用同一份。插件广播仅在通道不可用时兜底。
+  同步结果（刷新实例数 / 错误）回传给界面，不再一律「已更新」。
 - **详情页用 SingleChildScrollView 而不是 ListView**：组件「保养」圆钮与首页「保养」
   圆钮都是 `/detail/:id?action=service`，要滚到部件保养卡。惰性列表里视口外的卡片
   根本不会 build，`Scrollable.ensureVisible` 拿不到 context。详情内容固定且不长，

@@ -97,7 +97,7 @@
 | 已行驶里程 | 是，40sp 大号数字 + km（唯一视觉重心） | 是，30sp 数字 + km |
 | 里程进度条 | 是，亮蓝，本周期（上一整千 → 下一整千）完成度，与 App 首页同一函数 | 否（2x2 紧凑省略） |
 | 下次保养 | 是，状态条一行 + 剩余 km/天 | 否 |
-| 常驻位置 | 是，状态条一行 | 否（2x2 紧凑省略） |
+| 常驻位置 | 是，状态条一行（优先显示**停车位置**，显示为「车在 XX」；没有再回退常驻位置） | 否（2x2 紧凑省略） |
 | 车辆图 | 是，银灰车架 + 黑轮胎透明车身横跨卡片右侧（与 App 里同一辆） | 是，放大占下半 |
 | 快捷圆钮 | 3 个：记骑行 / 保养 / 详情 | 1 个：记骑行 |
 | 类别标签 / 价格 / 更新时间 | 否，已移除 | 否 |
@@ -123,6 +123,14 @@ Flutter 路由 redirect 白名单校验后交给详情页首帧触发（记账�
 里程进度条的目标与百分比都由 `lib/odo_goal.dart` 的 `odoProgress()` 单点计算
 （口径统一为**本周期完成度**：上一个整千 → 下一个整千，跨整千重置），
 首页 hero 与 Kotlin 组件吃同一份结果，Kotlin 只负责绘制。
+
+**刷新为什么不用 home_widget 的 `updateWidget`**：它在原生侧只是给组件接收器
+`sendBroadcast`，而接收器是 `exported="false"`；在 MagicOS / EMUI 这类 ROM 上
+「App 发给自己组件」的广播会被吞，表现为**第一次添加组件正常（系统自己调 onUpdate）、
+之后点「更新 / 设为桌面组件」永远没反应且不报错**。现在 Flutter 写完全部数据后，
+通过 `com.feige.bikegarage/widget` 通道由主进程直接调
+`AppWidgetManager.updateAppWidget()` 推送 RemoteViews；返回刷新的实例数，
+界面据此提示「已更新 N 个 / 桌面还没添加组件 / 失败原因」。插件广播只作兜底。
 
 两个尺寸都配了 `previewImage`（见 `res/drawable/widget_preview*.png`），Android 12+ 组件选择器里
 直接显示真实外观而非空白图标；车身图与预览图都由 `tools/prepare_bike_art.py light` 生成，
