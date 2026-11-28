@@ -14,6 +14,7 @@ import '../ride_store.dart';
 import '../service_actions.dart';
 import '../service_log.dart';
 import '../theme.dart';
+import '../widgets/spec_row.dart';
 
 /// 车辆详情页（路由：`/detail/:id`）。
 ///
@@ -565,25 +566,21 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
           const Text('配置参数', style: AppTheme.sectionTitle),
           const SizedBox(height: 12),
           AppCard(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
             child: Column(
-              children: bike.specs.entries
-                  .map(
-                    (e) => ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(e.key,
-                          style: const TextStyle(
-                              fontSize: AppTheme.fsMeta,
-                              color: AppTheme.textSecondary)),
-                      trailing: Text(e.value,
-                          style: const TextStyle(
-                              fontSize: AppTheme.fsMeta,
-                              fontWeight: FontWeight.w500,
-                              color: AppTheme.textPrimary)),
-                    ),
-                  )
-                  .toList(),
+              children: bike.specs.isEmpty
+                  ? [
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8),
+                        child: Text('还没有配置参数，可在编辑页补充',
+                            style: TextStyle(
+                                fontSize: AppTheme.fsMeta,
+                                color: AppTheme.textSecondary)),
+                      ),
+                    ]
+                  : bike.specs.entries
+                      .map((e) => SpecRow(label: e.key, value: e.value))
+                      .toList(),
             ),
           ),
           const SizedBox(height: 16),

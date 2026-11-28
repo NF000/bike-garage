@@ -12,6 +12,7 @@ import '../local_data.dart';
 import '../models.dart';
 import '../providers.dart';
 import '../theme.dart';
+import '../widgets/spec_row.dart';
 
 /// 手动配置一辆自行车：
 /// - 基础信息手动填写（品牌/型号必填）；
@@ -56,15 +57,8 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
   bool _lookupBusy = false;
   bool _specFromAi = false;
 
-  static const _categories = [
-    '公路车',
-    '山地车',
-    '电动助力',
-    '智能骑行',
-    'gravel 碎石车',
-    '童车',
-    '其他'
-  ];
+  // 类别白名单不再本地维护一份：与联网查询的收敛逻辑共用 kLookupCategories，
+  // 否则模型返回的类别一旦不在本地列表里，下拉框会直接断言崩溃。
   static const _colorOptions = {
     '#2d3436': '炭黑',
     '#ffffff': '珍珠白',
@@ -603,9 +597,13 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
               children: [
                 Expanded(
                   child: DropdownButtonFormField<String>(
+                    // key 跟随 _category：FormField 只在首帧读 initialValue，
+                    // 联网查参数 / 本地车型库改了 _category 之后，不带 key 的下拉框
+                    // 会一直显示旧类别，而保存的是新值 —— 界面与结果对不上。
+                    key: ValueKey('category-$_category'),
                     initialValue: _category,
                     decoration: const InputDecoration(labelText: '类别'),
-                    items: _categories
+                    items: kLookupCategories
                         .map((c) => DropdownMenuItem(value: c, child: Text(c)))
                         .toList(),
                     onChanged: (v) =>
@@ -640,6 +638,8 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: DropdownButtonFormField<String>(
+                    // 同上：主色也可能由「本地车型库」预填，需要跟随 _color 重建
+                    key: ValueKey('color-$_color'),
                     initialValue: _color,
                     decoration: const InputDecoration(labelText: '主色'),
                     items: _colorOptions.entries
@@ -705,28 +705,14 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
             const Text('配置参数', style: AppTheme.sectionTitle),
             const SizedBox(height: 8),
             if (_specs.isNotEmpty)
-              ..._specs.map((e) => ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.tune_outlined,
-                        size: 18, color: AppTheme.textSecondary),
-                    title: Text(e.key,
-                        style: const TextStyle(
-                            fontSize: AppTheme.fsMeta,
-                            color: AppTheme.textPrimary)),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(e.value,
-                            style: const TextStyle(
-                                fontSize: AppTheme.fsMeta,
-                                color: AppTheme.textSecondary)),
-                        IconButton(
-                          visualDensity: VisualDensity.compact,
-                          icon: const Icon(Icons.close, size: 18),
-                          onPressed: () => setState(() => _specs.remove(e)),
-                        ),
-                      ],
+              ..._specs.map((e) => SpecRow(
+                    label: e.key,
+                    value: e.value,
+                    trailing: IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: '删除这条参数',
+                      icon: const Icon(Icons.close, size: 18),
+                      onPressed: () => setState(() => _specs.remove(e)),
                     ),
                   )),
             Row(

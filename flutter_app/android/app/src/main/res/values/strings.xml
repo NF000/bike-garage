@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 组件选择器里两个尺寸同名会分不清，各自给一个明确的名字与说明 -->
 <resources>
+    <!-- 圆钮与车图的读屏文案：只有图标没有文字时，TalkBack 需要这些描述 -->
+    <string name="widget_action_ride_desc">记一次骑行</string>
+    <string name="widget_action_service_desc">查看保养</string>
+    <string name="widget_action_detail_desc">打开车辆详情</string>
+    <string name="widget_bike_image_desc">车辆图片</string>
     <string name="widget_name_large">自行车 · 详细（4×2）</string>
     <string name="widget_name_small">自行车 · 精简（2×2）</string>
     <string name="widget_desc_large">车型、里程进度、类别、位置与车图；点击回到车辆详情</string>

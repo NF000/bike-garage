@@ -50,27 +50,23 @@ class HomeScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: AppTheme.bg,
-      appBar: AppBar(
-        title: const Text('自行车车库'),
-        actions: [
-          IconButton(
-            tooltip: '添加自行车',
-            icon: const Icon(LucideIcons.plus, size: 22),
-            onPressed: () => context.push('/add-bike'),
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'add-bike',
-        elevation: 0,
-        focusElevation: 0,
-        hoverElevation: 0,
-        backgroundColor: AppTheme.primary,
-        foregroundColor: Colors.white,
-        onPressed: () => context.push('/add-bike'),
-        icon: const Icon(LucideIcons.bike, size: 20),
-        label: const Text('添加自行车'),
-      ),
+      appBar: AppBar(title: const Text('自行车车库')),
+      // 「添加自行车」只留一个入口：有车时 FAB 常驻（主操作），
+      // 空车库交给空态里的按钮引导——之前 AppBar 的「+」与 FAB 是同一个动作，
+      // 同一屏两个入口只会让用户犹豫。
+      floatingActionButton: (hasBikes && bikes.isNotEmpty)
+          ? FloatingActionButton.extended(
+              heroTag: 'add-bike',
+              elevation: 0,
+              focusElevation: 0,
+              hoverElevation: 0,
+              backgroundColor: AppTheme.primary,
+              foregroundColor: Colors.white,
+              onPressed: () => context.push('/add-bike'),
+              icon: const Icon(LucideIcons.bike, size: 20),
+              label: const Text('添加自行车'),
+            )
+          : null,
       body: CustomScrollView(
         slivers: [
           if (hasBikes && heroBike != null)

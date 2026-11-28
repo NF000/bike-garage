@@ -4,7 +4,8 @@
 把其中一辆放到 Android 桌面小组件上随时查看，点击组件直接跳回详情页。
 
 > 项目早期是「Flutter + FastAPI 后端 + 联网搜图」的 Demo，后来全面改为本地架构。
-> 现在**只有「联网查车型参数」这一个功能会发 HTTPS 请求**，且服务端地址与密钥完全由用户自己配置；
+> 现在**只有两处会发 HTTPS 请求，且都必须你主动点**：「联网查车型参数」与统计页的
+> 「让 AI 分析」（骑行建议）；服务端地址与密钥完全由用户自己配置，AI 建议默认走本地规则。
 > 其余功能（车型目录、图片、车库、骑行、保养、组件）全部离线可用。
 > 早期 FastAPI 原型已归档到 `archive/backend-fastapi/`，当前 App 不依赖它；`architecture.svg` 已按现状重画。
 
@@ -26,7 +27,8 @@
 
 - **无账号、无云同步**：不注册、不登录，所有数据只存在你手机的 App 私有目录里。
 - **默认完全离线**：车型目录、图片、车库、骑行、保养、到期通知、桌面组件全部本地运行，不联网。
-- **唯一联网点**：只有你主动点「联网查参数」时，才向你自己在设置里填的服务端发一次 HTTPS 请求；
+- **联网两处，都必须你主动点**：（1）添加 / 编辑页的「联网查参数」；（2）车库统计页
+  「骑行建议」卡片上的「让 AI 分析」——不点按钮时该卡片只用本地规则，完全不联网。
   API Key 明文存于应用私有目录（`lookup_config.json`），**不进代码、不进 APK、不进备份包、不参与系统备份**。
 - **备份包可控**：导出的 zip 由你自行选择保存位置（网盘 / 发给自己 / 本地文件），App 不上传任何数据。
 - **系统备份与换机迁移**：联网密钥 `lookup_config.json` 在 Android 11 及以下由
@@ -250,6 +252,7 @@ Web 模式会自动跳过通知 / WorkManager / 桌面组件 / 原生图片文�
 
 | 项 | 当前值 |
 |---|---|
+| 当前版本 | `0.5.0+5`（versionName 0.5.0 / versionCode 5，定义在 `flutter_app/pubspec.yaml`） |
 | applicationId / namespace | `com.feige.bikegarage` |
 | release 签名 | 独立 keystore（`android/keystore/bike-release.jks`），口令在 `android/key.properties` |
 | R8 | 已开启 `isMinifyEnabled` + `isShrinkResources`；`proguard-rules.pro` 保留 WorkManager / Room / home_widget / Flutter 反射类 |

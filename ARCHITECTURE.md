@@ -68,7 +68,7 @@ flowchart TB
 | 状态 | flutter_riverpod 3 | `lib/providers.dart` | 全量迁移：页面只读 provider（`bikes`/`rides`/`maintenance`/`maintenanceItems`/`widgetBikeId`/`lookupConfig`/`bikeById`），只写 `appActionsProvider`；两条版本号驱动自动刷新，无回调、无 ValueKey 重建 |
 | 车型目录 | 纯 Dart 常量 | `lib/local_data.dart` | 仅保留 `demoBike`（VOOK ONE），本地模糊匹配用于添加页预填与详情页兜底；无匹配返回空，由 UI 引导联网查 / 手填，不在首页展示 |
 | 联网查询 | `dart:io` HttpClient | `lib/bike_lookup.dart` | 调 OpenAI 兼容 `/chat/completions`；超时/HTTP/JSON 错误中文化；结果收敛到类别白名单；仅 HTTPS + 拒重定向防密钥外泄 |
-| AI 骑行建议 | dio | `lib/ai_advice.dart`、`lib/widgets/ride_advice_card.dart` | 复用同一份配置，dio 发建议请求；仅 HTTPS、禁跟随重定向、输入只传聚合数字；无配置/失败走 `localRideAdvice()` 本地兜底 |
+| AI 骑行建议 | dio | `lib/ai_advice.dart`、`lib/widgets/ride_advice_card.dart` | **默认不联网**：卡片先给 `localRideAdvice()` 本地规则结果，只有点「让 AI 分析」才发一次请求；复用同一份配置，仅 HTTPS、禁跟随重定向、输入只传聚合数字；失败静默保留本地建议 |
 | 查询配置 | 本地 JSON 文件 | `lib/lookup_config.dart` | 服务地址、模型名、密钥只存手机私有目录，不进代码与 APK |
 | 持久化 | JSON + 文件 | `lib/bike_store.dart` | 原子写、单条坏记录跳过、损坏备份、图片导入与孤儿清理 |
 | 备份导出 / 导入 | zip + 系统分享 | `lib/backup.dart`、`lib/backup_io.dart` | 纯逻辑与 IO 分层；密钥白名单不进包；合并不覆盖；体积上限；新增 `garage_report.csv` 人类可读明细与 `maintenance_items.json` 恢复；真文件往返测试 |
@@ -158,7 +158,10 @@ flowchart TB
   同样提取为纯函数，使跨端链路中可确定的部分无需平台通道即可单测。
 - **双备份规则**：Android ≤11 用 `fullBackupContent`，≥12 用 `dataExtractionRules`；
   后者必须显式覆盖 `<device-transfer>`，否则换机直传会绕过旧规则带走密钥。
-- **联网只留一个出口**：不自建后端、不内置任何第三方端点；密钥留在本机，AI 结果只做建议且需人工核对。
+- **联网只留两个出口，且都要用户点**：不自建后端、不内置任何第三方端点；密钥留在本机，
+  AI 结果只做建议且需人工核对。两个出口是「联网查参数」与统计页「让 AI 分析」。
+  早期 AI 骑行建议在卡片 `initState` 里自动请求，等于一进统计页就上传里程数据并计费，
+  与隐私页「不点就不联网」的说法冲突，因此改成显式按钮触发；本地规则建议始终可用。
   自行车车型没有免费又覆盖国产型号的公开结构化 API，所以选了大模型而非网页抓取（手机端反爬与解析都不可靠）。
 - **R8 已开启**：早期因 androidx.work 反射类被裁导致魅族 20 启动闪退而关闭；
   现在 `proguard-rules.pro` 显式保留 WorkManager / Room / home_widget / Flutter 相关类，

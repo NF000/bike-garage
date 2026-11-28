@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.TypedValue
 import android.widget.RemoteViews
 import es.antonborri.home_widget.HomeWidgetLaunchIntent
 import es.antonborri.home_widget.HomeWidgetProvider
@@ -52,6 +53,15 @@ open class BikeWidgetReceiver : HomeWidgetProvider() {
                 val odoKm = (widgetData.getString("bike_odo_km", null)?.toIntOrNull() ?: 0)
                     .coerceAtLeast(0)
                 setTextViewText(R.id.bike_odo, "$odoKm")
+                // 按位数收字号：4×2 左栏只有约 3/5 卡宽，5~6 位里程在 40sp 下会顶出边界
+                // （RemoteViews 里没法让 TextView 自动缩排，这里按量级直接给字号）。
+                val baseSp = if (layoutRes == R.layout.bike_widget_small) 30f else 40f
+                val odoSp = when {
+                    odoKm >= 100000 -> baseSp * 0.55f
+                    odoKm >= 10000 -> baseSp * 0.75f
+                    else -> baseSp
+                }
+                setTextViewTextSize(R.id.bike_odo, TypedValue.COMPLEX_UNIT_SP, odoSp)
                 val goal = (widgetData.getString("bike_odo_goal", null)?.toIntOrNull() ?: 1000)
                     .coerceAtLeast(1)
                 val odoPercent = widgetData.getString("bike_odo_progress", null)?.toIntOrNull()

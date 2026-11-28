@@ -186,35 +186,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
     return Scaffold(
       backgroundColor: AppTheme.bg,
-      appBar: AppBar(
-        title: const Text('我的车库'),
-        actions: [
-          IconButton(
-            tooltip: '导出备份',
-            icon: const Icon(Icons.backup_outlined, size: 20),
-            color: AppTheme.textSecondary,
-            onPressed: _exportBackup,
-          ),
-          IconButton(
-            tooltip: '导入备份',
-            icon: const Icon(Icons.restore_outlined, size: 20),
-            color: AppTheme.textSecondary,
-            onPressed: _importBackup,
-          ),
-          IconButton(
-            tooltip: '联网查询设置',
-            icon: const Icon(Icons.cloud_outlined, size: 20),
-            color: AppTheme.textSecondary,
-            onPressed: () => context.push('/settings'),
-          ),
-          IconButton(
-            tooltip: '车库统计',
-            icon: const Icon(Icons.bar_chart, size: 20),
-            color: AppTheme.textSecondary,
-            onPressed: () => context.push('/stats'),
-          ),
-        ],
-      ),
+      // 功能入口统一在下面的头部列表里（带文案与副标题）；
+      // AppBar 上原本还有 4 个无文字图标，与列表里的入口完全重复，已移除。
+      appBar: AppBar(title: const Text('我的车库')),
       body: loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
@@ -237,20 +211,28 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     padding: const EdgeInsets.symmetric(vertical: 48),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
-                      children: const [
-                        Icon(Icons.directions_bike_outlined,
+                      children: [
+                        const Icon(Icons.directions_bike_outlined,
                             size: 48, color: AppTheme.textHint),
-                        SizedBox(height: 16),
-                        Text('车库还是空的',
+                        const SizedBox(height: 16),
+                        const Text('车库还是空的',
                             style: TextStyle(
                                 fontSize: AppTheme.fsTitle,
                                 fontWeight: FontWeight.w600,
                                 color: AppTheme.textPrimary)),
-                        SizedBox(height: 4),
-                        Text('点右上角「+」，录入第一辆车吧',
+                        const SizedBox(height: 4),
+                        const Text('录入第一辆车，开始记录里程与保养',
                             style: TextStyle(
                                 fontSize: AppTheme.fsMeta,
                                 color: AppTheme.textSecondary)),
+                        const SizedBox(height: 20),
+                        // 之前这里写「点右上角「+」」，而这页右上角并没有 + 按钮；
+                        // 现在入口就是这颗按钮，文案与入口一致。
+                        FilledButton.icon(
+                          onPressed: () => context.push('/add-bike'),
+                          icon: const Icon(Icons.add, size: 18),
+                          label: const Text('添加自行车'),
+                        ),
                       ],
                     ),
                   )

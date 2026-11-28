@@ -15,7 +15,12 @@ class AppTheme {
   static const Color border = Color(0xFF2A2A31);
   static const Color textPrimary = Color(0xFFFFFFFF);
   static const Color textSecondary = Color(0xFF9A9AA2);
-  static const Color textHint = Color(0xFF6E6E78);
+
+  /// 第三级文字（单位、提示、辅助说明）。
+  /// 原来是 #6E6E78，在 surface(#1A1A1F) 上只有 3.4:1、在 bg 上 3.9:1，
+  /// 而它承载的都是 11~13sp 小字，低于 WCAG AA 的 4.5:1。
+  /// 提到 #8A8A94 后约 5.2:1（surface）/ 5.8:1（bg），仍然是明显的第三级层次。
+  static const Color textHint = Color(0xFF8A8A94);
 
   // ---------- 唯一强调色：亮蓝 ----------
   /// 只用于主要动作、当前选中项、进度条与一个关键数字。

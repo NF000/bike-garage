@@ -78,8 +78,8 @@ void main() {
       expect(find.text('自行车车库'), findsOneWidget);
       expect(find.text('我的自行车'), findsOneWidget);
       expect(find.text('车库还是空的'), findsOneWidget);
-      // 悬浮按钮 + 空态按钮两处入口
-      expect(find.text('添加自行车'), findsNWidgets(2));
+      // 空车库只留空态里这一个入口：有车时才是 FAB，两处并存 = 同一动作两个入口
+      expect(find.text('添加自行车'), findsOneWidget);
       expect(find.text('热门车型'), findsNothing);
       expect(find.text('搜索车型'), findsNothing);
     });
@@ -99,15 +99,21 @@ void main() {
       expect(find.text('共 1 辆'), findsOneWidget);
       expect(find.text(allBikes.first.displayName), findsOneWidget);
       expect(find.text('热门车型'), findsNothing);
+      // 有车时入口收在 FAB 上，AppBar 不再重复一个「+」
+      expect(find.text('添加自行车'), findsOneWidget);
+      expect(find.byType(FloatingActionButton), findsOneWidget);
     });
   });
 
   group('我的车库 ProfileScreen', () {
-    testWidgets('无数据时展示空态而不是报错', (tester) async {
+    testWidgets('无数据时展示空态与添加入口，而不是报错', (tester) async {
       await pumpPage(tester, const ProfileScreen());
 
       expect(find.text('我的车库'), findsOneWidget);
       expect(find.text('车库还是空的'), findsOneWidget);
+      // 文案不再指向一个不存在的「右上角 + 」，入口就是这颗按钮
+      expect(find.text('添加自行车'), findsOneWidget);
+      expect(find.textContaining('右上角'), findsNothing);
     });
   });
 
@@ -189,7 +195,8 @@ void main() {
 
       expect(find.text('隐私与权限说明'), findsOneWidget);
       expect(find.text('一句话'), findsOneWidget);
-      expect(find.text('唯一的联网点'), findsOneWidget);
+      expect(find.text('唯一的联网点'), findsNothing);
+      expect(find.text('会联网的两处，都必须你主动点'), findsOneWidget);
       expect(find.text('系统备份与换机迁移'), findsOneWidget);
       expect(find.text('申请了哪些权限'), findsOneWidget);
       // 正文是纯 Text，不解析 Markdown：出现过裸 `**不进导出的备份包**`

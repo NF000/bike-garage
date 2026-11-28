@@ -141,11 +141,18 @@ class StatsScreen extends ConsumerWidget {
                               size: AppTheme.fsBody, color: AppTheme.primary),
                         ),
                         const SizedBox(width: 8),
-                        Text(
-                          '骑 ${breakdown.totalKm} km · 养 ¥${breakdown.serviceYuan.toStringAsFixed(0)}',
-                          style: const TextStyle(
-                              fontSize: AppTheme.fsMeta,
-                              color: AppTheme.textHint),
+                        // 长数字（十万公里 / 大额保养费）在窄屏上会顶出去，
+                        // 给个可收缩的约束，超了省略而不是溢出。
+                        Flexible(
+                          child: Text(
+                            '骑 ${breakdown.totalKm} km · 养 ¥${breakdown.serviceYuan.toStringAsFixed(0)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.end,
+                            style: const TextStyle(
+                                fontSize: AppTheme.fsMeta,
+                                color: AppTheme.textHint),
+                          ),
                         ),
                       ],
                     ),

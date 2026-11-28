@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 2x2 紧凑版（方案 C 浅色玻璃）：浅卡 + 银灰白车黑轮，车名 + 大里程 + 进度 + 记骑行钮。
-     标准版 id 全保留，用不到的设为 gone。RemoteViews 禁止裸 <View>。 -->
+     标准版 id 全保留，用不到的设为 gone。RemoteViews 禁止裸 <View>。
+     无障碍：记骑行钮视觉 30dp、点击容器 48dp；正文灰字对比度按 WCAG AA 调整。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
@@ -10,7 +11,7 @@
     android:paddingStart="12dp"
     android:paddingTop="12dp"
     android:paddingEnd="12dp"
-    android:paddingBottom="12dp">
+    android:paddingBottom="8dp">
 
     <!-- 隐藏占位：id 与标准版一致 -->
     <TextView
@@ -63,7 +64,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
+        android:layout_marginTop="2dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -72,6 +73,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:includeFontPadding="false"
+            android:maxLines="1"
             android:text="0"
             android:textColor="#1C2024"
             android:textSize="30sp" />
@@ -81,7 +83,7 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"
             android:text="km"
-            android:textColor="#8A9198"
+            android:textColor="#5F6670"
             android:textSize="11sp" />
 
         <!-- 占位撑开间距（RemoteViews 白名单内用 TextView，禁止裸 View） -->
@@ -92,15 +94,22 @@
 
         <FrameLayout
             android:id="@+id/widget_action_ride"
-            android:layout_width="30dp"
-            android:layout_height="30dp"
-            android:background="@drawable/widget_circle_button_light">
+            android:layout_width="48dp"
+            android:layout_height="48dp">
 
-            <ImageView
-                android:layout_width="15dp"
-                android:layout_height="15dp"
+            <FrameLayout
+                android:layout_width="30dp"
+                android:layout_height="30dp"
                 android:layout_gravity="center"
-                android:src="@drawable/widget_ic_ride_light" />
+                android:background="@drawable/widget_circle_button_light">
+
+                <ImageView
+                    android:layout_width="15dp"
+                    android:layout_height="15dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@string/widget_action_ride_desc"
+                    android:src="@drawable/widget_ic_ride_light" />
+            </FrameLayout>
         </FrameLayout>
     </LinearLayout>
 
@@ -110,7 +119,7 @@
         android:layout_width="match_parent"
         android:layout_height="4dp"
         android:layout_marginEnd="6dp"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="4dp"
         android:max="1000"
         android:progress="0"
         android:progressDrawable="@drawable/widget_progress_light" />
@@ -119,7 +128,7 @@
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="4dp"
+        android:layout_marginTop="2dp"
         android:layout_marginEnd="-4dp"
         android:layout_weight="1">
 
@@ -127,6 +136,7 @@
             android:id="@+id/bike_image"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:contentDescription="@string/widget_bike_image_desc"
             android:scaleType="fitCenter"
             android:src="@drawable/widget_bike_light" />
     </FrameLayout>
