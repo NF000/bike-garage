@@ -16,9 +16,11 @@ __pycache__/
 *.pyc
 *.log
 
-# 临时文件 / 车库损坏备份
+# 临时文件 / 车库损坏备份 / 测试沙盒
 *.tmp
 *.corrupt-*
+**/.test_sandbox*/
+**/.gradle.bak-*/
 
 # 系统
 .DS_Store
@@ -38,11 +40,15 @@ Thumbs.db
 *secret*.json
 *secret*.txt
 
-# 设计中间产物：抠图过程的原图/中间图，只保留实际打包的 vook_one_widget.png
+# 设计中间产物：抠图过程的原图/中间图。
+# 注意 vook_one_cutout.png **必须入库**：它在 pubspec.yaml 的 assets 里声明，
+# 且是旧数据 image 字段的兼容目标（bike_store/_bike_migrate、widget_helper）。
+# 早期把它当中间产物排除，导致新克隆直接 `Failed to build asset bundle`。
 **/assets/bikes/vook_one.png
 **/assets/bikes/vook_one_clean.png
 **/assets/bikes/vook_one_crop.png
-**/assets/bikes/vook_one_cutout.png
+# prepare_bike_art.py light 的生成物（源是 cutout，成品图片另存到 android res/）
+**/assets/bikes/vook_one_widget_light.png
 
 # 调试 / 临时产物：截图、预览、导出包
 _v_*.png
@@ -61,8 +67,9 @@ widget_after.png
 # Gradle 本地缓存目录（体积大、纯工具链，不入库）
 **/.gradle_home/
 
-# 根目录调试截图 / 抠图原图（设计中间产物，非交付资源）
+# 根目录调试截图 / 抠图原图 / 参考图（设计中间产物，非交付资源）
 /*.png
+/*.webp
 **/screenshots/
 # docs/screenshots/ 是真机交付证据，例外放行
 !docs/screenshots/
@@ -71,3 +78,9 @@ widget_after.png
 # 归档的临时文件（不删除，但也不入库）
 .trash/
 **/.trash/
+
+# 其他 agent 的会话目录与 git worktree 检出（工具态，不入库）
+.workbuddy/
+**/.workbuddy/
+.worktrees/
+**/.worktrees/
