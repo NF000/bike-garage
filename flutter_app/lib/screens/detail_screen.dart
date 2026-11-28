@@ -39,6 +39,9 @@ class DetailScreen extends ConsumerStatefulWidget {
 class _DetailScreenState extends ConsumerState<DetailScreen> {
   bool _actionHandled = false;
 
+  /// 是否展开「已退役」部件。默认收起，避免档案越用越长。
+  bool _showRetired = false;
+
   /// 保养卡的锚点：组件「保养」圆钮深链 / 首页「保养」圆钮进来后滚到这里。
   /// 必须放在 SingleChildScrollView 里（而不是惰性 ListView），否则卡片在视口外
   /// 时根本没有 build，拿不到 context 也就滚不过去。
@@ -231,10 +234,10 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
     );
   }
 
-  /// 新增 / 编辑保养项：名称 + 里程阈值（km）+ 时间阈值（天）。item 为 null 时新建。
+  /// 新增 / 编辑部件：名称 + 里程阈值 + 天数阈值 + 购买价 + 安装日期 + 备注。
   ///
   /// 校验与 controller 都由弹窗自持：以前是「先关窗再校验」，填错只弹一个 SnackBar、
-  /// 三个输入框内容全丢；controller 在退场动画期间被 dispose 还会触发断言。
+  /// 输入框内容全丢；controller 在退场动画期间被 dispose 还会触发断言。
   Future<void> _editItem(Bike bike, MaintenanceItem? item) async {
     final draft = await showDialog<_ItemDraft>(
       context: context,
@@ -244,20 +247,306 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
     final nowMillis = DateTime.now().millisecondsSinceEpoch;
     final updated = MaintenanceItem(
       id: item?.id ?? '${bike.id}|custom_$nowMillis',
-      bikeId: bike.id,
+      bikeId: item?.bikeId ?? bike.id,
       name: draft.name,
-      tip: item?.tip ?? '自定义保养项',
+      tip: item?.tip ?? '自定义部件',
       intervalKm: draft.intervalKm,
       intervalDays: draft.intervalDays,
       // 新建项从当下起算时间轴；编辑保留原起点，避免改个名字就重置提醒
       lastDoneAt: item?.lastDoneAt ?? nowMillis,
       km: item?.km ?? 0,
+      totalKm: item?.totalKm ?? 0,
+      // 编辑时清空日期框 = 保留原值；新建时留空 = 从今天算安装日
+      installedAt: draft.installedAt > 0
+          ? draft.installedAt
+          : (item?.installedAt ?? nowMillis),
+      price: draft.price,
+      retiredAt: item?.retiredAt ?? 0,
+      note: draft.note,
     );
     await ref.read(appActionsProvider).saveMaintenanceItem(updated);
   }
 
-  Future<void> _setParking(Bike bike) async {
-    final value = await showDialog<String>(
+  /// 部件档案汇总：在用 / 退役 / 配件投入。
+  Widget _componentSummary(
+    List<MaintenanceItem> active,
+    List<MaintenanceItem> retired,
+    double partsYuan,
+  ) {
+    return Text(
+      '在用 ${active.length} 件'
+      '${retired.isEmpty ? '' : ' · 已退役 ${retired.length} 件'}'
+      '${partsYuan > 0 ? ' · 配件投入 ${AppTheme.formatMoney(partsYuan)}' : ''}',
+      style: const TextStyle(
+          fontSize: AppTheme.fsMeta, color: AppTheme.textSecondary),
+    );
+  }
+
+  Widget _componentTile(
+    Bike bike,
+    MaintenanceItem item,
+    List<RideEntry> rides,
+    DateTime now,
+  ) {
+    final status = maintenanceStatus(item, now);
+    final color = status.overdue
+        ? AppTheme.danger
+        : (status.dueSoon ? AppTheme.warning : AppTheme.success);
+    final icon = status.overdue
+        ? Icons.error_outline
+        : (status.dueSoon
+            ? Icons.access_time_outlined
+            : Icons.check_circle_outline);
+    final meta = <String>[
+      '累计 ${AppTheme.formatKm(item.totalKm)} km',
+      if (item.installedAt > 0)
+        '安装 ${fmtDay(DateTime.fromMillisecondsSinceEpoch(item.installedAt))}',
+      if (item.price > 0) AppTheme.formatMoney(item.price),
+      if (item.note.isNotEmpty) item.note,
+    ].join(' · ');
+
+    return ListTile(
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      isThreeLine: true,
+      leading: Icon(icon, size: 18, color: color),
+      title: Text(item.name, style: const TextStyle(fontSize: AppTheme.fsMeta)),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '自上次 ${AppTheme.formatKm(item.km)}/'
+            '${AppTheme.formatKm(item.intervalKm)} km · '
+            '每 ${item.intervalDays} 天 · ${status.hint}'
+            '${item.neverDone ? ' · 尚未保养过' : ''}',
+            style: TextStyle(
+                fontSize: AppTheme.fsMeta,
+                color: status.overdue ? AppTheme.danger : null),
+          ),
+          Text(
+            meta,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+                fontSize: AppTheme.fsMeta, color: AppTheme.textHint),
+          ),
+          Text(
+            '到期预测 · '
+            '${predictDueDate(item, rides, now, months: 3).label}',
+            style: const TextStyle(
+                fontSize: AppTheme.fsMeta, color: AppTheme.textHint),
+          ),
+        ],
+      ),
+      trailing: PopupMenuButton<String>(
+        tooltip: '部件操作',
+        icon: const Icon(Icons.more_vert, size: 18),
+        onSelected: (action) => _onComponentAction(action, bike, item),
+        itemBuilder: (_) => const [
+          PopupMenuItem(value: 'done', child: Text('标记已保养')),
+          PopupMenuItem(value: 'swap', child: Text('换新（退役旧件）')),
+          PopupMenuItem(value: 'move', child: Text('移到其他车')),
+          PopupMenuItem(value: 'edit', child: Text('编辑')),
+          PopupMenuItem(value: 'retire', child: Text('退役')),
+          PopupMenuItem(value: 'delete', child: Text('删除')),
+        ],
+      ),
+    );
+  }
+
+  Widget _retiredTile(Bike bike, MaintenanceItem item) {
+    final retiredAt = item.retiredAt > 0
+        ? fmtDay(DateTime.fromMillisecondsSinceEpoch(item.retiredAt))
+        : '';
+    return ListTile(
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      leading:
+          const Icon(Icons.archive_outlined, size: 18, color: AppTheme.textHint),
+      title: Text(item.name,
+          style: const TextStyle(
+              fontSize: AppTheme.fsMeta, color: AppTheme.textSecondary)),
+      subtitle: Text(
+        '累计 ${AppTheme.formatKm(item.totalKm)} km'
+        '${retiredAt.isEmpty ? '' : ' · $retiredAt 退役'}'
+        '${item.price > 0 ? ' · ${AppTheme.formatMoney(item.price)}' : ''}',
+        style: const TextStyle(
+            fontSize: AppTheme.fsMeta, color: AppTheme.textHint),
+      ),
+      trailing: PopupMenuButton<String>(
+        tooltip: '已退役部件',
+        icon: const Icon(Icons.more_vert, size: 18),
+        onSelected: (action) => _onComponentAction(action, bike, item),
+        itemBuilder: (_) => const [
+          PopupMenuItem(value: 'restore', child: Text('恢复使用')),
+          PopupMenuItem(value: 'edit', child: Text('编辑')),
+          PopupMenuItem(value: 'delete', child: Text('删除')),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _onComponentAction(
+    String action,
+    Bike bike,
+    MaintenanceItem item,
+  ) async {
+    if (action == 'done') return _markDone(bike, item);
+    if (action == 'swap') return _swapComponent(bike, item);
+    if (action == 'move') return _moveComponent(bike, item);
+    if (action == 'edit') return _editItem(bike, item);
+    if (action == 'retire') return _setRetired(bike, item, true);
+    if (action == 'restore') return _setRetired(bike, item, false);
+    if (action == 'delete') return _deleteComponent(bike, item);
+  }
+
+  /// 换新：先填新件信息，落盘时「退役旧件 + 写入新件」一次完成。
+  Future<void> _swapComponent(Bike bike, MaintenanceItem item) async {
+    final draft = await showDialog<_ItemDraft>(
+      context: context,
+      builder: (_) => _ItemDialog(item: item, forSwap: true),
+    );
+    if (draft == null || !mounted) return;
+    final now = DateTime.now();
+    final replacement = MaintenanceItem(
+      id: '${item.bikeId}|custom_${now.millisecondsSinceEpoch}',
+      bikeId: item.bikeId,
+      name: draft.name,
+      tip: item.tip,
+      intervalKm: draft.intervalKm,
+      intervalDays: draft.intervalDays,
+      // 新件从今天起算时间轴，累计里程从 0 开始
+      lastDoneAt: now.millisecondsSinceEpoch,
+      km: 0,
+      totalKm: 0,
+      installedAt: draft.installedAt > 0
+          ? draft.installedAt
+          : now.millisecondsSinceEpoch,
+      price: draft.price,
+      note: draft.note,
+    );
+    await ref.read(appActionsProvider).swapComponent(
+          oldItem: item,
+          replacement: replacement,
+        );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+          content: Text('已换新：「${item.name}」退役，'
+              '「${replacement.name}」累计从 0 开始')),
+    );
+  }
+
+  /// 移到另一辆车（轮组这类跨车复用）：累计里程不重置。
+  Future<void> _moveComponent(Bike bike, MaintenanceItem item) async {
+    final bikes = ref.read(bikesProvider).value ?? const <Bike>[];
+    final targets = bikes.where((b) => b.id != bike.id).toList();
+    if (targets.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('只有一辆车；先添加另一辆再移动部件')),
+      );
+      return;
+    }
+    var selected = targets.first;
+    final target = await showDialog<Bike>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('移到其他车'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('「${item.name}」累计 '
+                  '${AppTheme.formatKm(item.totalKm)} km 会带过去，'
+                  '自上次保养的公里与时间轴也不重置。'),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                key: ValueKey('move-${selected.id}'),
+                initialValue: selected.id,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: '目标车辆'),
+                items: targets
+                    .map((b) => DropdownMenuItem(
+                          value: b.id,
+                          child: Text(b.displayName,
+                              maxLines: 1, overflow: TextOverflow.ellipsis),
+                        ))
+                    .toList(),
+                onChanged: (id) {
+                  if (id == null) return;
+                  setDialogState(() {
+                    selected = targets.firstWhere((b) => b.id == id);
+                  });
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx, selected),
+                child: const Text('移动')),
+          ],
+        ),
+      ),
+    );
+    if (target == null || !mounted) return;
+    await ref.read(appActionsProvider).moveComponent(item, target.id);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+          content: Text('「${item.name}」已移到 ${target.displayName}，'
+              '累计里程不重置')),
+    );
+  }
+
+  Future<void> _setRetired(
+    Bike bike,
+    MaintenanceItem item,
+    bool retired,
+  ) async {
+    await ref
+        .read(appActionsProvider)
+        .setComponentRetired(bike.id, item, retired);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(retired
+            ? '「${item.name}」已退役：不再提醒，累计里程保留'
+            : '「${item.name}」已恢复，重新参与里程摊销与提醒'),
+      ),
+    );
+  }
+
+  Future<void> _deleteComponent(Bike bike, MaintenanceItem item) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('删除部件档案？'),
+        content: Text('「${item.name}」的累计里程、价格与安装记录会一起删除；'
+            '历史保养记录仍保留。'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.danger),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await ref.read(appActionsProvider).removeMaintenanceItem(bike, item.id);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('部件档案已删除')));
+  }
+
+  Future<void> _setParking(Bike bike) async {    final value = await showDialog<String>(
       context: context,
       builder: (_) => _ParkingDialog(initial: bike.parkedAt),
     );
@@ -310,12 +599,18 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
     final rides = ridesAsync.value ?? const <RideEntry>[];
     final items = itemsAsync.value ?? const <MaintenanceItem>[];
     final services = servicesAsync.value ?? const <ServiceRecord>[];
+    final activeItems = items.where((it) => !it.retired).toList();
+    final retiredItems = items.where((it) => it.retired).toList();
+    // 配件投入：买过的部件价格之和（含已退役，钱确实花过）
+    final partsYuan =
+        items.fold<double>(0, (sum, it) => sum + (it.price > 0 ? it.price : 0));
     final lastRide = RideStore.recent(rides, limit: 1, bikeId: bike.id);
     final now = DateTime.now();
     final perKm = costPerKm(costBreakdown(
       bike: bike,
       rides: rides,
       services: services,
+      partsYuan: partsYuan,
     ));
 
     // 组件圆钮深链：数据就绪后触发一次（记账弹窗 / 保养定位）。
@@ -426,10 +721,10 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.build_outlined,
+                    const Icon(Icons.pedal_bike_outlined,
                         size: 18, color: AppTheme.primary),
                     const SizedBox(width: 6),
-                    const Text('部件保养',
+                    const Text('部件档案',
                         style: TextStyle(
                             fontSize: AppTheme.fsTitle,
                             fontWeight: FontWeight.w600,
@@ -448,73 +743,45 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                     ),
                   ],
                 ),
-                const Text('里程自动摊到每一项，里程或天数先到就提醒；点「已保养」会留一条历史，两条周期重新计',
+                const Text(
+                    '里程自动摊到在用部件；换新会先退役旧件、再建新件，累计里程连续。'
+                    '点「已保养」留一条历史，两条周期重新计。',
                     style: TextStyle(
                         fontSize: AppTheme.fsMeta,
                         color: AppTheme.textSecondary)),
+                const SizedBox(height: 8),
+                _componentSummary(activeItems, retiredItems, partsYuan),
                 const SizedBox(height: 4),
                 if (items.isEmpty)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 16),
-                    child: Text('还没有保养项，点右上角「新增」添加',
+                    child: Text('还没有部件，点右上角「新增」添加',
                         style: TextStyle(
                             fontSize: AppTheme.fsMeta,
                             color: AppTheme.textSecondary)),
                   ),
-                ...items.map((item) => ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(
-                        item.overdue
-                            ? Icons.error_outline
-                            : (item.dueSoon
-                                ? Icons.access_time_outlined
-                                : Icons.check_circle_outline),
-                        size: 18,
-                        color: item.overdue
-                            ? AppTheme.danger
-                            : (item.dueSoon
-                                ? AppTheme.warning
-                                : AppTheme.success),
-                      ),
-                      title: Text(item.name,
-                          style: const TextStyle(fontSize: AppTheme.fsMeta)),
-                      subtitle: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '已跑 ${AppTheme.formatKm(item.km)}/'
-                            '${AppTheme.formatKm(item.intervalKm)} km · '
-                            '每 ${item.intervalDays} 天 · ${item.statusNow().hint}'
-                            '${item.neverDone ? ' · 尚未保养过' : ''}',
-                            style: TextStyle(
-                                fontSize: AppTheme.fsMeta,
-                                color: item.overdue ? AppTheme.danger : null),
-                          ),
-                          Text(
-                            '到期预测 · ${predictDueDate(item, rides, now, months: 3).label}',
-                            style: const TextStyle(
-                                fontSize: AppTheme.fsMeta,
-                                color: AppTheme.textHint),
-                          ),
-                        ],
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            tooltip: '编辑项目',
-                            icon: const Icon(Icons.edit_outlined, size: 18),
-                            onPressed: () => _editItem(bike, item),
-                          ),
-                          TextButton(
-                            onPressed: () => _markDone(bike, item),
-                            child: const Text('已保养'),
-                          ),
-                        ],
-                      ),
-                    )),
+                for (final item in activeItems)
+                  _componentTile(bike, item, rides, now),
+                if (retiredItems.isNotEmpty) ...[
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: () =>
+                          setState(() => _showRetired = !_showRetired),
+                      icon: Icon(
+                          _showRetired
+                              ? Icons.expand_less
+                              : Icons.expand_more,
+                          size: 18),
+                      label: Text(_showRetired
+                          ? '收起已退役'
+                          : '显示已退役 ${retiredItems.length} 件'),
+                    ),
+                  ),
+                  if (_showRetired)
+                    for (final item in retiredItems)
+                      _retiredTile(bike, item),
+                ],
               ],
             ),
           ),
@@ -627,16 +894,26 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
   }
 }
 
-/// 保养项表单的返回值：校验通过后才有值，取消时为 null。
-typedef _ItemDraft = ({String name, int intervalKm, int intervalDays});
+/// 部件表单的返回值：校验通过后才有值，取消时为 null。
+typedef _ItemDraft = ({
+  String name,
+  int intervalKm,
+  int intervalDays,
+  double price,
+  int installedAt,
+  String note,
+});
 
-/// 新增 / 编辑保养项弹窗。
+/// 新增 / 编辑 / 换新部件弹窗。
 /// 自己持有 controller 并在 State.dispose 里释放——由调用方 `await showDialog`
 /// 之后 dispose，会在退场动画期间撞上「TextEditingController used after being disposed」。
 class _ItemDialog extends StatefulWidget {
   final MaintenanceItem? item;
 
-  const _ItemDialog({this.item});
+  /// true = 换新场景：标题与说明换成「新件」口径，不提示编辑已有件。
+  final bool forSwap;
+
+  const _ItemDialog({this.item, this.forSwap = false});
 
   @override
   State<_ItemDialog> createState() => _ItemDialogState();
@@ -648,85 +925,200 @@ class _ItemDialogState extends State<_ItemDialog> {
       TextEditingController(text: '${widget.item?.intervalKm ?? 300}');
   late final _daysCtrl =
       TextEditingController(text: '${widget.item?.intervalDays ?? 90}');
+  late final _priceCtrl = TextEditingController(
+    text: (widget.item?.price ?? 0) > 0
+        ? (widget.item!.price).toStringAsFixed(2)
+        : '',
+  );
+  late final _noteCtrl = TextEditingController(text: widget.item?.note ?? '');
+  late final _installedCtrl = TextEditingController(
+    text: (widget.item?.installedAt ?? 0) > 0
+        ? fmtDay(DateTime.fromMillisecondsSinceEpoch(widget.item!.installedAt))
+        : (widget.forSwap ? fmtDay(DateTime.now()) : ''),
+  );
   String? _nameError;
   String? _intervalError;
   String? _daysError;
+  String? _priceError;
+  String? _installedError;
 
   @override
   void dispose() {
     _nameCtrl.dispose();
     _intervalCtrl.dispose();
     _daysCtrl.dispose();
+    _priceCtrl.dispose();
+    _noteCtrl.dispose();
+    _installedCtrl.dispose();
     super.dispose();
+  }
+
+  /// YYYY-MM-DD → 当天 0 点毫秒；空字符串返回 0（未填写）。
+  ({int millis, String? error}) _parseDay(String raw) {
+    if (raw.isEmpty) return (millis: 0, error: null);
+    final match = RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2})$').firstMatch(raw);
+    if (match == null) {
+      return (millis: 0, error: '格式 2026-03-01，可留空');
+    }
+    final year = int.parse(match[1]!);
+    final month = int.parse(match[2]!);
+    final day = int.parse(match[3]!);
+    final parsed = DateTime(year, month, day);
+    if (parsed.year != year || parsed.month != month || parsed.day != day) {
+      return (millis: 0, error: '这一天不存在');
+    }
+    return (millis: parsed.millisecondsSinceEpoch, error: null);
   }
 
   void _submit() {
     final name = _nameCtrl.text.trim();
     final rawDays = _daysCtrl.text.trim();
+    final rawPrice = _priceCtrl.text.trim();
     final interval = int.tryParse(_intervalCtrl.text.trim());
     final days = rawDays.isEmpty ? 0 : int.tryParse(rawDays);
-    final nameErr = name.isEmpty ? '请填项目名称' : null;
+    final price = rawPrice.isEmpty ? 0.0 : double.tryParse(rawPrice);
+    final installed = _parseDay(_installedCtrl.text.trim());
+
+    final nameErr = name.isEmpty ? '请填名称' : null;
     final intervalErr = interval == null
         ? '请填数字'
         : (interval <= 0 ? '里程阈值需大于 0' : null);
     final daysErr =
         days == null ? '请填数字' : (days < 0 ? '不能为负，0 表示只按里程' : null);
-    if (nameErr != null || intervalErr != null || daysErr != null) {
+    final priceErr = price == null
+        ? '请填数字，或留空'
+        : (price < 0 ? '不能为负' : null);
+
+    if (nameErr != null ||
+        intervalErr != null ||
+        daysErr != null ||
+        priceErr != null ||
+        installed.error != null) {
       setState(() {
         _nameError = nameErr;
         _intervalError = intervalErr;
         _daysError = daysErr;
+        _priceError = priceErr;
+        _installedError = installed.error;
       });
       return;
     }
     Navigator.pop(
       context,
-      (name: name, intervalKm: interval!, intervalDays: days!),
+      (
+        name: name,
+        intervalKm: interval!,
+        intervalDays: days!,
+        price: price!,
+        installedAt: installed.millis,
+        note: _noteCtrl.text.trim(),
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final title = widget.forSwap
+        ? '换新部件'
+        : (widget.item == null ? '新增部件' : '编辑部件');
     return AlertDialog(
-      title: Text(widget.item == null ? '新增保养项' : '编辑保养项'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            controller: _nameCtrl,
-            autofocus: widget.item == null,
-            decoration: InputDecoration(
-                labelText: '项目名称',
-                hintText: '如 轮组 / 坐垫 / 前叉',
-                border: const OutlineInputBorder(),
-                errorText: _nameError),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _intervalCtrl,
-            keyboardType: TextInputType.number,
-            decoration: InputDecoration(
-                labelText: '里程阈值 (km)',
-                suffixText: 'km',
-                border: const OutlineInputBorder(),
-                errorText: _intervalError),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _daysCtrl,
-            keyboardType: TextInputType.number,
-            decoration: InputDecoration(
-                labelText: '时间阈值 (天，0 = 只按里程)',
-                suffixText: '天',
-                border: const OutlineInputBorder(),
-                errorText: _daysError),
-          ),
-        ],
+      title: Text(title),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _nameCtrl,
+              autofocus: widget.item == null,
+              decoration: InputDecoration(
+                  labelText: '名称',
+                  hintText: '如 链条 / 轮组 / 坐垫',
+                  border: const OutlineInputBorder(),
+                  errorText: _nameError),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _intervalCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                        labelText: '里程阈值 (km)',
+                        suffixText: 'km',
+                        border: const OutlineInputBorder(),
+                        errorText: _intervalError),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: _daysCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                        labelText: '时间阈值 (天)',
+                        suffixText: '天',
+                        border: const OutlineInputBorder(),
+                        errorText: _daysError),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _priceCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                        labelText: '购买价 (选填)',
+                        suffixText: '元',
+                        border: const OutlineInputBorder(),
+                        errorText: _priceError),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: _installedCtrl,
+                    keyboardType: TextInputType.datetime,
+                    decoration: InputDecoration(
+                        labelText: '安装日期 (选填)',
+                        hintText: '2026-03-01',
+                        border: const OutlineInputBorder(),
+                        errorText: _installedError),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _noteCtrl,
+              decoration: const InputDecoration(
+                labelText: '备注 (选填)',
+                hintText: '型号 / 规格 / 购买渠道',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            if (widget.forSwap) ...[
+              const SizedBox(height: 10),
+              const Text(
+                '保存后：旧件退役（累计里程保留），新件从 0 开始累计，'
+                '时间轴从今天重新计。',
+                style: TextStyle(
+                    fontSize: AppTheme.fsMeta, color: AppTheme.textHint),
+              ),
+            ],
+          ],
+        ),
       ),
       actions: [
         TextButton(
             onPressed: () => Navigator.pop(context), child: const Text('取消')),
-        FilledButton(onPressed: _submit, child: const Text('保存')),
+        FilledButton(
+            onPressed: _submit, child: Text(widget.forSwap ? '换新' : '保存')),
       ],
     );
   }

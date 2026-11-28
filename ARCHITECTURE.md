@@ -75,6 +75,7 @@ flowchart TB
 | 骑行 / 保养 | 纯 Dart + JSON | `lib/ride_store.dart`、`lib/maintenance.dart`、`lib/ride_actions.dart` | 骑行日志含花费；部件保养项各自持有已跑公里 + 里程阈值与上次保养时间 + 天数阈值；`maintenanceStatus(it, now)` 单点算双轴「谁先到算谁」，一次骑行里程只摊到该车所有项目，组件/首页/详情/通知共用同一判定 |
 | 骑行文件导入 | 纯 Dart（`xml`）+ 系统文件选择器 | `lib/ride_import.dart`、`lib/ride_import_io.dart` | GPX 按轨迹点算球面距离、TCX 读 `DistanceMeters`、FIT 读二进制累计距离；文件内容指纹写进 `RideEntry.source` 去重，日期取文件里的开始时间；解析与 IO 分层，解析层可单测 |
 | 骑行记录管理 | 纯 Dart 折算 + 列表页 | `lib/ride_edit.dart`、`lib/screens/rides_screen.dart` | 删 / 改一条骑行时，按 `applyRideChange` 把里程差额同步回退到车辆总里程与该车每个保养项的已跑公里（换车则原车减、新车加，下限 0）；列表按车辆 / 来源筛选 |
+| 部件档案 | 纯 Dart + JSON | `lib/maintenance.dart`（`MaintenanceItem` / `MaintenanceItemStore`） | 每件记累计里程（跟件走、不随保养清零）、安装日期、购买价、退役状态；换新 = 退役旧件 + 新件一次落盘；跨车复用只改 `bikeId`，里程不重置；退役件不摊里程、不提醒 |
 | 到期通知 | flutter_local_notifications + workmanager | `lib/notification_content.dart`、`lib/notification_service.dart` | 纯逻辑（聚合文案 / 稳定哈希 / 指纹去重）与 IO 分层；每日后台读本地 JSON 判定到期；**通知权限由用户主动开启**（车库页提示条 → 点才申请，启动不弹）；通知 payload 只带车 id，点击走 go_router 深链 |
 | 车库读写编排 | 纯 Dart（不依赖 BuildContext） | `lib/garage_actions.dart` | 加入车库去重、删车时组件回退、保存后孤儿图清理与按条件刷组件、表单构车；从各 Screen 抽出，可单测 |
 | 组件桥 | `home_widget` 0.9.2+1 + 自定义直刷通道 | `lib/widget_helper.dart`、`MainActivity.kt` | 按真实宽高比离屏渲染车图、写 SharedPreferences；刷新走 `com.feige.bikegarage/widget` 直调 `AppWidgetManager.updateAppWidget`（不依赖广播）；`buildWidgetData` 为纯函数，数据组装可单测；返回刷新实例数供界面提示 |
@@ -135,6 +136,12 @@ flowchart TB
   投影因此不能运行时绘制，改为烘焙进 PNG。
 - **双 Provider 而非单 Provider 自适应**：两个尺寸各有独立布局与 receiver，逻辑共用一个基类，
   刷新时必须循环通知两次。
+- **部件的两条里程轴**：`km` 是「自上次保养」，参与双阈值判定与提醒；
+  `totalKm` 是「从安装起累计」，保养不清零、换车不清零，用于判断这件到底用了多久。
+  分开之后才能同时回答「该不该保养」和「这件值不值」。退役（`retiredAt > 0`）表示不在车上：
+  不摊里程、不提醒、不计入待保养数，但档案留着可恢复。
+  换新用 `replaceWith` 一次落盘，避免「旧的退役了、新的没进来」；跨车复用只改 `bikeId`。
+  旧数据没有 `totalKm` 时按 `km` 兜底，不凭空丢历史。
 - **删改骑行必须回退里程**：`applyRideChange` 是唯一收口——一条记录对「车辆总里程」和
   「该车每个保养项」各贡献 `km`，删除就减回去、改里程补差额、换车两边各移一次，
   下限 0（用户可能手改过总里程，不能减成负数）。不这么做就会出现「日志改了、总里程没改」，

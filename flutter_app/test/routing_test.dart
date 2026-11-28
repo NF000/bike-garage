@@ -98,7 +98,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
     }
     expect(router.state.uri.path, '/detail/${allBikes.first.id}');
-    expect(find.text('部件保养'), findsOneWidget);
+    expect(find.text('部件档案'), findsOneWidget);
 
     await navigate(tester, router, '/garage');
     expect(find.text(allBikes.first.displayName), findsWidgets);
@@ -135,7 +135,7 @@ void main() {
     expect(router.state.uri.path, '/detail/${allBikes.first.id}');
     expect(router.state.uri.queryParameters['action'], 'service',
         reason: '保养入口必须区别于「详情」入口');
-    expect(find.text('部件保养'), findsOneWidget);
+    expect(find.text('部件档案'), findsOneWidget);
     // 旧实现用一句「向下滚动可查看部件保养」糊过去，现在是真滚动，不该再弹
     expect(find.text('向下滚动可查看部件保养'), findsNothing);
   });
@@ -183,7 +183,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
     }
     expect(router.state.uri.path, '/detail/${allBikes.first.id}');
-    expect(find.text('部件保养'), findsOneWidget);
+    expect(find.text('部件档案'), findsOneWidget);
 
     // 详情页不在 shell 内，返回必须能回到首页 Tab，而不是退出/卡在详情。
     expect(router.canPop(), isTrue);

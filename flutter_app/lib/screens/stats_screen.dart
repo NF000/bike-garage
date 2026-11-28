@@ -8,6 +8,7 @@ import '../async_ui.dart';
 import '../bike_placeholder.dart';
 import '../cost.dart';
 import '../fmt.dart';
+import '../maintenance.dart';
 import '../models.dart';
 import '../providers.dart';
 import '../ride_store.dart';
@@ -47,13 +48,21 @@ class StatsScreen extends ConsumerWidget {
     final bikesAsync = ref.watch(bikesProvider);
     final ridesAsync = ref.watch(ridesProvider);
     final servicesAsync = ref.watch(serviceLogProvider);
+    final itemsAsync = ref.watch(allMaintenanceItemsProvider);
     // 首屏等齐数据；写操作触发的重算保留旧值，不再整页刷成菊花。
-    if (firstLoadPending([bikesAsync, ridesAsync, servicesAsync])) {
+    if (firstLoadPending([bikesAsync, ridesAsync, servicesAsync, itemsAsync])) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     final bikes = bikesAsync.value ?? const <Bike>[];
     final rides = ridesAsync.value ?? const <RideEntry>[];
     final services = servicesAsync.value ?? const <ServiceRecord>[];
+    final allItems = itemsAsync.value ?? const <MaintenanceItem>[];
+    // 每辆车的配件投入：部件档案里记了价格的部件之和
+    final partsByBike = <String, double>{};
+    for (final item in allItems) {
+      if (item.price <= 0) continue;
+      partsByBike[item.bikeId] = (partsByBike[item.bikeId] ?? 0) + item.price;
+    }
     final categoryCount = _categoryCount(bikes);
     final topPrice = _topPrice(bikes);
     final totalValue = bikes.fold<int>(0, (sum, b) => sum + b.price);
@@ -128,10 +137,12 @@ class StatsScreen extends ConsumerWidget {
                         color: AppTheme.textSecondary)),
                 const SizedBox(height: 8),
                 ...bikes.map((b) {
+                  final parts = partsByBike[b.id] ?? 0;
                   final breakdown = costBreakdown(
                     bike: b,
                     rides: rides,
                     services: services,
+                    partsYuan: parts,
                   );
                   return Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
@@ -154,7 +165,8 @@ class StatsScreen extends ConsumerWidget {
                         Flexible(
                           child: Text(
                             '骑 ${AppTheme.formatKm(breakdown.totalKm)} km · '
-                            '养 ${AppTheme.formatMoney(breakdown.serviceYuan)}',
+                            '养 ${AppTheme.formatMoney(breakdown.serviceYuan)}'
+                            '${parts > 0 ? ' · 配件 ${AppTheme.formatMoney(parts)}' : ''}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             textAlign: TextAlign.end,

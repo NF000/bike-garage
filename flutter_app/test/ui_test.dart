@@ -125,7 +125,7 @@ void main() {
 
       expect(find.text(allBikes.first.displayName), findsOneWidget);
       expect(find.text('累计骑行'), findsOneWidget);
-      expect(find.text('部件保养'), findsOneWidget);
+      expect(find.text('部件档案'), findsOneWidget);
       expect(find.text('配置参数'), findsOneWidget);
       expect(find.text('设为桌面组件'), findsOneWidget);
       // 不在车库时展示「加入我的车库」

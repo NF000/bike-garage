@@ -59,8 +59,12 @@ const List<MaintenanceRule> kMaintenanceRules = [
       intervalDays: 365),
 ];
 
-/// 某辆车上的一个保养项。
-/// 每条项目有自己的「已跑公里」与「下次阈值」，记一次骑行时里程会摊到所有项目上。
+/// 某辆车上的一个部件（也是它的保养项）。
+/// 每条项目有自己的「自上次保养的公里」与「下次阈值」，记一次骑行时里程会摊到所有在用项目上。
+///
+/// 0.8.0 起它同时是一份**部件档案**：累计里程（跟件走、不随保养清零）、
+/// 安装日期、购买价、退役状态、备注。换新 = 退役旧件 + 新建一件；
+/// 轮组这类跨车复用可以改 bikeId，累计里程不重置。
 class MaintenanceItem {
   /// 形如 "<bikeId>|<ruleKey>"，自定义项目用 "<bikeId>|custom_<millis>"。
   final String id;
@@ -76,8 +80,24 @@ class MaintenanceItem {
   /// 0 表示没有时间起点（旧数据 / 纯里程项），此时时间轴不参与判定。
   final int lastDoneAt;
 
-  /// 自上次标记完成以来，这个项目累计跑过的公里数。可以为负？不允许，见 copyWith。
+  /// 自上次标记完成以来，这个项目累计跑过的公里数。
   final int km;
+
+  /// 这件**从安装起**累计跑过的公里数：保养不清零、换车不清零。
+  /// 旧数据没有这个字段时按 [km] 补，至少不会凭空丢历史。
+  final int totalKm;
+
+  /// 安装日期（毫秒）。0 = 未记录。
+  final int installedAt;
+
+  /// 购买价（元）。0 = 未记录。
+  final double price;
+
+  /// 退役日期（毫秒）。0 = 仍在车上。退役后不再摊里程、不再提醒。
+  final int retiredAt;
+
+  /// 备注：型号 / 规格 / 购买渠道。
+  final String note;
 
   const MaintenanceItem({
     required this.id,
@@ -88,7 +108,14 @@ class MaintenanceItem {
     required this.km,
     this.intervalDays = 0,
     this.lastDoneAt = 0,
+    this.totalKm = 0,
+    this.installedAt = 0,
+    this.price = 0,
+    this.retiredAt = 0,
+    this.note = '',
   });
+
+  bool get retired => retiredAt > 0;
 
   /// 距下次保养的公里数。0 表示刚好到期，负数表示已经超期。
   int get remaining => intervalKm - km;
@@ -107,22 +134,34 @@ class MaintenanceItem {
   double get progress => statusNow().progress;
 
   MaintenanceItem copyWith({
+    String? id,
+    String? bikeId,
     String? name,
     String? tip,
     int? intervalKm,
     int? intervalDays,
     int? lastDoneAt,
     int? km,
+    int? totalKm,
+    int? installedAt,
+    double? price,
+    int? retiredAt,
+    String? note,
   }) =>
       MaintenanceItem(
-        id: id,
-        bikeId: bikeId,
+        id: id ?? this.id,
+        bikeId: bikeId ?? this.bikeId,
         name: name ?? this.name,
         tip: tip ?? this.tip,
         intervalKm: intervalKm ?? this.intervalKm,
         intervalDays: intervalDays ?? this.intervalDays,
         lastDoneAt: lastDoneAt ?? this.lastDoneAt,
         km: km ?? this.km,
+        totalKm: totalKm ?? this.totalKm,
+        installedAt: installedAt ?? this.installedAt,
+        price: price ?? this.price,
+        retiredAt: retiredAt ?? this.retiredAt,
+        note: note ?? this.note,
       );
 
   Map<String, dynamic> toJson() => {
@@ -134,6 +173,11 @@ class MaintenanceItem {
         'intervalDays': intervalDays,
         'lastDoneAt': lastDoneAt,
         'km': km,
+        'totalKm': totalKm,
+        'installedAt': installedAt,
+        'price': price,
+        'retiredAt': retiredAt,
+        'note': note,
       };
 
   factory MaintenanceItem.fromJson(Map<String, dynamic> json) {
@@ -155,17 +199,33 @@ class MaintenanceItem {
     final lastDoneAt = savedAt == null
         ? (intervalDays > 0 ? DateTime.now().millisecondsSinceEpoch : 0)
         : (int.tryParse('$savedAt') ?? 0);
+    final km = _asInt(json['km']);
     return MaintenanceItem(
       id: finalId,
       bikeId: bikeId,
       name: json['name'] as String? ?? '自定义保养项',
       tip: json['tip'] as String? ?? '',
-      intervalKm: int.tryParse('${json['intervalKm']}') ?? 200,
+      intervalKm: _asInt(json['intervalKm'], fallback: 200),
       intervalDays: intervalDays,
       lastDoneAt: lastDoneAt,
-      km: int.tryParse('${json['km']}') ?? 0,
+      km: km,
+      // 旧数据没有累计里程：用「自上次保养的里程」兜底，不凭空丢历史
+      totalKm: json['totalKm'] == null ? km : _asInt(json['totalKm']),
+      installedAt: _asInt(json['installedAt']),
+      price: double.tryParse('${json['price']}') ?? 0,
+      retiredAt: _asInt(json['retiredAt']),
+      note: json['note'] as String? ?? '',
     );
   }
+}
+
+/// 容错取整（旧 JSON 里可能是 double / 字符串）。
+int _asInt(Object? value, {int fallback = 0}) {
+  if (value is int) return value;
+  if (value is num) return value.round();
+  final text = value?.toString().trim() ?? '';
+  if (text.isEmpty) return fallback;
+  return int.tryParse(text) ?? double.tryParse(text)?.round() ?? fallback;
 }
 
 /// 双周期判定结果。里程轴与时间轴「谁先到算谁」。
@@ -242,25 +302,27 @@ List<MaintenanceItem> defaultMaintenanceItems(
 }) {
   final odo = bikeOdoKm < 0 ? 0 : bikeOdoKm;
   return kMaintenanceRules
-      .map((r) => MaintenanceItem(
-            id: '$bikeId|${r.key}',
-            bikeId: bikeId,
-            name: r.name,
-            tip: r.tip,
-            intervalKm: r.intervalKm,
-            intervalDays: r.intervalDays,
-            lastDoneAt: 0,
-            km: (() {
-              final done = legacyLastDone?['$bikeId|${r.key}'];
-              if (done == null) return 0;
-              final k = odo - done;
-              return k < 0 ? 0 : k;
-            })(),
-          ))
+      .map((r) {
+        final done = legacyLastDone?['$bikeId|${r.key}'];
+        final worn = done == null ? 0 : (odo - done < 0 ? 0 : odo - done);
+        return MaintenanceItem(
+          id: '$bikeId|${r.key}',
+          bikeId: bikeId,
+          name: r.name,
+          tip: r.tip,
+          intervalKm: r.intervalKm,
+          intervalDays: r.intervalDays,
+          lastDoneAt: 0,
+          km: worn,
+          // 默认项的「从安装起累计」只能按已跑公里估，之后随骑行增长
+          totalKm: worn,
+        );
+      })
       .toList();
 }
 
-/// 记一次骑行：只给这辆车的项目摊里程（纯函数，便于单测）。
+/// 记一次骑行：只给这辆车的**在用**项目摊里程（纯函数，便于单测）。
+/// 自上次保养的公里与累计公里一起涨；已退役的件不再摊。
 List<MaintenanceItem> addRideKmToItems(
   List<MaintenanceItem> items,
   String bikeId,
@@ -268,21 +330,26 @@ List<MaintenanceItem> addRideKmToItems(
 ) {
   if (km <= 0) return items;
   return items
-      .map((it) => it.bikeId == bikeId
-          ? it.copyWith(km: (it.km + km).clamp(0, 1 << 30).toInt())
-          : it)
+      .map((it) {
+        if (it.bikeId != bikeId || it.retired) return it;
+        final nextKm = (it.km + km).clamp(0, 1 << 30).toInt();
+        final nextTotal = (it.totalKm + km).clamp(0, 1 << 30).toInt();
+        return it.copyWith(km: nextKm, totalKm: nextTotal);
+      })
       .toList();
 }
 
 /// 最该做的那一条：按双轴进度排序，已到期优先、进度越满越靠前。
+/// 已退役的件不参与（已经不在车上，不该再提醒）。
 /// [now] 显式传入便于测试与后台任务复用同一套判定。
 MaintenanceItem? nextMaintenanceDue(
   List<MaintenanceItem> items, {
   DateTime? now,
 }) {
-  if (items.isEmpty) return null;
+  final candidates = items.where((it) => !it.retired).toList();
+  if (candidates.isEmpty) return null;
   final at = now ?? DateTime.now();
-  final sorted = [...items]..sort((a, b) {
+  final sorted = candidates..sort((a, b) {
       final sa = maintenanceStatus(a, at);
       final sb = maintenanceStatus(b, at);
       final rankA = sa.overdue ? 2 : (sa.dueSoon ? 1 : 0);
@@ -293,13 +360,14 @@ MaintenanceItem? nextMaintenanceDue(
   return sorted.first;
 }
 
-/// 待保养条数：已到期 + 临近（里程或时间任一进入最后 20%）。
+/// 待保养条数：已到期 + 临近（里程或时间任一进入最后 20%）。已退役不计。
 int pendingMaintenanceCount(
   List<MaintenanceItem> items, {
   DateTime? now,
 }) {
   final at = now ?? DateTime.now();
   return items.where((it) {
+    if (it.retired) return false;
     final st = maintenanceStatus(it, at);
     return st.overdue || st.dueSoon;
   }).length;
@@ -427,6 +495,46 @@ class MaintenanceItemStore {
   static Future<void> remove(String itemId) async {
     final all = await load();
     await _save(all.where((it) => it.id != itemId).toList());
+  }
+
+  /// 退役 / 恢复。退役后不再摊里程、不再提醒、不计入待保养数；
+  /// 档案（累计里程 / 价格 / 安装日期）保留，可随时恢复。
+  static Future<void> setRetired(
+    String itemId,
+    bool retired, {
+    DateTime? at,
+  }) async {
+    final all = await load();
+    final stamp = retired
+        ? (at ?? DateTime.now()).millisecondsSinceEpoch
+        : 0;
+    await _save(all
+        .map((it) => it.id == itemId ? it.copyWith(retiredAt: stamp) : it)
+        .toList());
+  }
+
+  /// 把一件部件挪到另一辆车（轮组、码表这类跨车复用）。
+  /// 累计里程与「自上次保养」都不重置——东西还是那件东西。
+  static Future<void> moveToBike(String itemId, String bikeId) async {
+    final all = await load();
+    await _save(all
+        .map((it) => it.id == itemId ? it.copyWith(bikeId: bikeId) : it)
+        .toList());
+  }
+
+  /// 换新：一次落盘里退役旧件 + 写入新件，避免中途失败留下「旧的退役了、新的没进来」。
+  static Future<void> replaceWith(
+    String oldItemId,
+    MaintenanceItem replacement, {
+    DateTime? now,
+  }) async {
+    final all = await load();
+    final stamp = (now ?? DateTime.now()).millisecondsSinceEpoch;
+    final updated = all
+        .map((it) => it.id == oldItemId ? it.copyWith(retiredAt: stamp) : it)
+        .toList()
+      ..add(replacement);
+    await _save(updated);
   }
 
   /// 备份导入：按 id 合并不覆盖，返回新增条数。

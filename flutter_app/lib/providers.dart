@@ -274,6 +274,50 @@ class AppActions {
     _bumpGarage();
   }
 
+  /// 部件退役 / 恢复：不再摊里程、不再提醒，档案保留。
+  Future<void> setComponentRetired(
+    String bikeId,
+    MaintenanceItem item,
+    bool retired,
+  ) async {
+    await MaintenanceItemStore.setRetired(item.id, retired);
+    await _refreshWidgetsFor([bikeId]);
+    _bumpGarage();
+  }
+
+  /// 部件换新：一次落盘里退役旧件 + 写入新件。
+  Future<void> swapComponent({
+    required MaintenanceItem oldItem,
+    required MaintenanceItem replacement,
+  }) async {
+    await MaintenanceItemStore.replaceWith(oldItem.id, replacement);
+    await _refreshWidgetsFor([oldItem.bikeId, replacement.bikeId]);
+    _bumpGarage();
+  }
+
+  /// 部件换车（跨车复用）：累计里程与自上次保养都不重置。
+  Future<void> moveComponent(MaintenanceItem item, String targetBikeId) async {
+    await MaintenanceItemStore.moveToBike(item.id, targetBikeId);
+    await _refreshWidgetsFor([item.bikeId, targetBikeId]);
+    _bumpGarage();
+  }
+
+  /// 组件绑定的车在给定列表里时，重推一次组件。
+  Future<void> _refreshWidgetsFor(List<String> bikeIds) async {
+    final bound = await getWidgetBikeId();
+    if (bound == null || bound.isEmpty || !bikeIds.contains(bound)) return;
+    final bikes = await BikeStore.load();
+    for (final bike in bikes) {
+      if (bike.id != bound) continue;
+      try {
+        await updateBikeWidget(bike);
+      } catch (_) {
+        // 组件刷新失败不影响数据
+      }
+      return;
+    }
+  }
+
   /// 导入一条骑行（GPX / TCX / FIT）。
   ///
   /// 去重：同一份文件（内容指纹相同）只导一次，避免重复点导致里程翻倍。

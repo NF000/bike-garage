@@ -19,6 +19,9 @@ class CostBreakdown {
   final int purchaseYuan;
   final double rideYuan;
   final double serviceYuan;
+
+  /// 部件投入：车上传记里记了价格的部件之和（0.8.0 起）。
+  final double partsYuan;
   final double residualYuan;
   final int totalKm;
 
@@ -26,11 +29,13 @@ class CostBreakdown {
     required this.purchaseYuan,
     required this.rideYuan,
     required this.serviceYuan,
+    this.partsYuan = 0,
     required this.residualYuan,
     required this.totalKm,
   });
 
-  double get totalSpend => purchaseYuan + rideYuan + serviceYuan - residualYuan;
+  double get totalSpend =>
+      purchaseYuan + rideYuan + serviceYuan + partsYuan - residualYuan;
 }
 
 /// 汇总一辆车的全部花费（纯函数；入参都是已加载的日志）。
@@ -38,6 +43,7 @@ CostBreakdown costBreakdown({
   required Bike bike,
   required List<RideEntry> rides,
   required List<ServiceRecord> services,
+  double partsYuan = 0,
   double residualYuan = 0,
 }) {
   final rideCost = rides
@@ -50,6 +56,7 @@ CostBreakdown costBreakdown({
     purchaseYuan: bike.price > 0 ? bike.price : 0,
     rideYuan: rideCost,
     serviceYuan: serviceCost,
+    partsYuan: partsYuan < 0 ? 0 : partsYuan,
     residualYuan: residualYuan < 0 ? 0 : residualYuan,
     totalKm: bike.odometerKm > 0 ? bike.odometerKm : 0,
   );
