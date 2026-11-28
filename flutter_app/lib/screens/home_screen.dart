@@ -340,7 +340,9 @@ class _ControlHero extends StatelessWidget {
                 icon: LucideIcons.wrench,
                 label: '保养',
                 badge: pending > 0 ? '$pending' : null,
-                onTap: () => context.push('/detail/${bike.id}'),
+                // 带 action=service 进详情，由详情页滚到部件保养卡；
+                // 与「详情」圆钮落在同一路由但行为不同，不再是同一个入口。
+                onTap: () => context.push('/detail/${bike.id}?action=service'),
               ),
               _ActionCircle(
                 icon: LucideIcons.chartNoAxesCombined,
@@ -376,7 +378,17 @@ class _ActionCircle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    // 读屏软件要念得出「保养，2 项待保养」：角标只是一个红点数字，
+    // 单独存在时对无障碍用户完全不可见。
+    final spoken = badge == null ? label : '$label，$badge 项待保养';
+    return Semantics(
+      button: true,
+      container: true,
+      label: spoken,
+      onTap: onTap,
+      // 关掉子树语义，避免图标与文字被重复念一遍；点击动作由上面的 onTap 提供。
+      excludeSemantics: true,
+      child: InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(AppTheme.rPill),
       child: Padding(
@@ -429,6 +441,7 @@ class _ActionCircle extends StatelessWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }

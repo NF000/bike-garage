@@ -13,87 +13,110 @@ Future<ServiceInput?> askServiceInput(
   BuildContext context,
   Bike bike,
   MaintenanceItem item,
-) async {
-  final costCtrl = TextEditingController();
-  final noteCtrl = TextEditingController();
-  try {
-    final result = await showDialog<ServiceInput>(
+) =>
+    showDialog<ServiceInput>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('登记保养'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '${item.name} · 当前 ${bike.odometerKm} km',
-              style: AppTheme.figure(
-                size: AppTheme.fsMeta,
-                weight: FontWeight.w400,
-                color: AppTheme.textSecondary,
-              ),
+      builder: (_) => _ServiceInputDialog(bike: bike, item: item),
+    );
+
+/// 弹窗自己持有 controller：由调用方在 `await showDialog` 后 dispose 会在
+/// 退场动画期间触发「used after being disposed」（与记骑行弹窗同源问题）。
+class _ServiceInputDialog extends StatefulWidget {
+  final Bike bike;
+  final MaintenanceItem item;
+
+  const _ServiceInputDialog({required this.bike, required this.item});
+
+  @override
+  State<_ServiceInputDialog> createState() => _ServiceInputDialogState();
+}
+
+class _ServiceInputDialogState extends State<_ServiceInputDialog> {
+  final _costCtrl = TextEditingController();
+  final _noteCtrl = TextEditingController();
+  String? _costError;
+
+  @override
+  void dispose() {
+    _costCtrl.dispose();
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final raw = _costCtrl.text.trim();
+    final cost = raw.isEmpty ? 0.0 : double.tryParse(raw);
+    final err = cost == null
+        ? '请填数字，或留空'
+        : (cost < 0 || cost > 100000 ? '花费请填 0–100000 之间' : null);
+    if (err != null) {
+      setState(() => _costError = err);
+      return;
+    }
+    Navigator.pop(
+      context,
+      (costYuan: cost!, note: _noteCtrl.text.trim()),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item;
+    return AlertDialog(
+      title: const Text('登记保养'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${item.name} · 当前 ${widget.bike.odometerKm} km',
+            style: AppTheme.figure(
+              size: AppTheme.fsMeta,
+              weight: FontWeight.w400,
+              color: AppTheme.textSecondary,
             ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: costCtrl,
-              autofocus: true,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
-                labelText: '本次花费 (选填)',
-                suffixText: '元',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: noteCtrl,
-              maxLines: 2,
-              decoration: const InputDecoration(
-                labelText: '备注 (选填)',
-                hintText: '如 更换链条 / 避雨骑后上油',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              '登记后会生成一条历史记录，里程与天数重新计。',
-              style: TextStyle(
-                  fontSize: AppTheme.fsMeta, color: AppTheme.textHint),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('取消'),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(
-              ctx,
-              (
-                costYuan: double.tryParse(costCtrl.text.trim()) ?? 0,
-                note: noteCtrl.text.trim(),
-              ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _costCtrl,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: '本次花费 (选填)',
+              suffixText: '元',
+              border: const OutlineInputBorder(),
+              errorText: _costError,
             ),
-            child: const Text('保存'),
+            onSubmitted: (_) => _submit(),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _noteCtrl,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: '备注 (选填)',
+              hintText: '如 更换链条 / 避雨骑后上油',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            '登记后会生成一条历史记录，里程与天数重新计。',
+            style: TextStyle(fontSize: AppTheme.fsMeta, color: AppTheme.textHint),
           ),
         ],
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: const Text('保存'),
+        ),
+      ],
     );
-    if (result == null) return null;
-    if (result.costYuan < 0 || result.costYuan > 100000) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('花费请填 0–100000 之间的数字')),
-        );
-      }
-      return null;
-    }
-    return result;
-  } finally {
-    costCtrl.dispose();
-    noteCtrl.dispose();
   }
 }
 

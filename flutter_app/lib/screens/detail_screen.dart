@@ -38,6 +38,11 @@ class DetailScreen extends ConsumerStatefulWidget {
 class _DetailScreenState extends ConsumerState<DetailScreen> {
   bool _actionHandled = false;
 
+  /// 保养卡的锚点：组件「保养」圆钮深链 / 首页「保养」圆钮进来后滚到这里。
+  /// 必须放在 SingleChildScrollView 里（而不是惰性 ListView），否则卡片在视口外
+  /// 时根本没有 build，拿不到 context 也就滚不过去。
+  final GlobalKey _serviceCardKey = GlobalKey();
+
   @override
   void initState() {
     super.initState();
@@ -46,8 +51,8 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
     if (widget.action != null) _actionHandled = false;
   }
 
-  /// action=ride：数据就绪后自动弹出记骑行弹窗；action=service 仅提示定位保养区。
-  /// 只触发一次，路由重建或刷新不会重复弹窗。
+  /// action=ride：数据就绪后自动弹出记骑行弹窗；action=service：滚到部件保养卡。
+  /// 只触发一次，路由重建或刷新不会重复弹窗 / 重复滚动。
   void _maybeRunAction(Bike? bike) {
     if (_actionHandled || bike == null || widget.action == null) return;
     _actionHandled = true;
@@ -57,11 +62,22 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
       if (action == 'ride') {
         _logRide(bike);
       } else if (action == 'service') {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('向下滚动可查看部件保养')),
-        );
+        _scrollToMaintenance();
       }
     });
+  }
+
+  /// 把部件保养卡滚到视口上部。卡片本来就在视口内时不会有明显位移，
+  /// 但用户是从「保养」入口进来的，停在保养区才符合预期。
+  void _scrollToMaintenance() {
+    final ctx = _serviceCardKey.currentContext;
+    if (ctx == null) return;
+    Scrollable.ensureVisible(
+      ctx,
+      alignment: 0.08,
+      duration: AppTheme.motionBase,
+      curve: AppTheme.motionCurve,
+    );
   }
 
   Future<void> _addToGarage(Bike bike) async {
@@ -217,79 +233,24 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
     );
   }
 
-  /// 新增 / 编辑保养项：名称 + 下次阈值（km）。item 为 null 时新建。
+  /// 新增 / 编辑保养项：名称 + 里程阈值（km）+ 时间阈值（天）。item 为 null 时新建。
+  ///
+  /// 校验与 controller 都由弹窗自持：以前是「先关窗再校验」，填错只弹一个 SnackBar、
+  /// 三个输入框内容全丢；controller 在退场动画期间被 dispose 还会触发断言。
   Future<void> _editItem(Bike bike, MaintenanceItem? item) async {
-    final nameCtrl = TextEditingController(text: item?.name ?? '');
-    final intervalCtrl =
-        TextEditingController(text: '${item?.intervalKm ?? 300}');
-    final daysCtrl = TextEditingController(text: '${item?.intervalDays ?? 90}');
-    final saved = await showDialog<bool>(
+    final draft = await showDialog<_ItemDraft>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(item == null ? '新增保养项' : '编辑保养项'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: nameCtrl,
-              autofocus: item == null,
-              decoration: const InputDecoration(
-                  labelText: '项目名称',
-                  hintText: '如 轮组 / 坐垫 / 前叉',
-                  border: OutlineInputBorder()),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: intervalCtrl,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                  labelText: '里程阈值 (km)',
-                  suffixText: 'km',
-                  border: OutlineInputBorder()),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: daysCtrl,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                  labelText: '时间阈值 (天，0 = 只按里程)',
-                  suffixText: '天',
-                  border: OutlineInputBorder()),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('取消')),
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('保存')),
-        ],
-      ),
+      builder: (_) => _ItemDialog(item: item),
     );
-    final name = nameCtrl.text.trim();
-    final interval = int.tryParse(intervalCtrl.text.trim()) ?? 0;
-    final days = int.tryParse(daysCtrl.text.trim()) ?? 0;
-    nameCtrl.dispose();
-    intervalCtrl.dispose();
-    daysCtrl.dispose();
-    if (saved != true || name.isEmpty || interval <= 0) {
-      if (mounted && saved == true) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('名称不能为空，里程阈值需大于 0')));
-      }
-      return;
-    }
+    if (draft == null || !mounted) return;
     final nowMillis = DateTime.now().millisecondsSinceEpoch;
-    final nowId = '${bike.id}|custom_$nowMillis';
     final updated = MaintenanceItem(
-      id: item?.id ?? nowId,
+      id: item?.id ?? '${bike.id}|custom_$nowMillis',
       bikeId: bike.id,
-      name: name,
+      name: draft.name,
       tip: item?.tip ?? '自定义保养项',
-      intervalKm: interval,
-      intervalDays: days < 0 ? 0 : days,
+      intervalKm: draft.intervalKm,
+      intervalDays: draft.intervalDays,
       // 新建项从当下起算时间轴；编辑保留原起点，避免改个名字就重置提醒
       lastDoneAt: item?.lastDoneAt ?? nowMillis,
       km: item?.km ?? 0,
@@ -298,29 +259,10 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
   }
 
   Future<void> _setParking(Bike bike) async {
-    final controller = TextEditingController(text: bike.parkedAt);
     final value = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('记录停车位置'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            hintText: '如 商场 B2 停车区 / 公司东门车架',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx, controller.text),
-              child: const Text('保存')),
-        ],
-      ),
+      builder: (_) => _ParkingDialog(initial: bike.parkedAt),
     );
-    controller.dispose();
     if (value == null) return;
     final trimmed = value.trim();
     final updated = trimmed.isEmpty
@@ -331,7 +273,6 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
           );
     await ref.read(appActionsProvider).saveParking(updated);
   }
-
   Future<void> _clearParking(Bike bike) async {
     await ref
         .read(appActionsProvider)
@@ -385,9 +326,11 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
     return Scaffold(
       backgroundColor: AppTheme.bg,
       appBar: AppBar(title: Text(bike.displayName)),
-      body: ListView(
+      body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
-        children: [
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
           if (bike.specsFromAi)
             NoticeBar(
               icon: Icons.info_outlined,
@@ -478,6 +421,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
 
           // ---------- 保养提醒 ----------
           AppCard(
+            key: _serviceCardKey,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -678,8 +622,157 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                 inGarage ? _removeFromGarage() : _addToGarage(base),
           ),
           const SizedBox(height: 16),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 保养项表单的返回值：校验通过后才有值，取消时为 null。
+typedef _ItemDraft = ({String name, int intervalKm, int intervalDays});
+
+/// 新增 / 编辑保养项弹窗。
+/// 自己持有 controller 并在 State.dispose 里释放——由调用方 `await showDialog`
+/// 之后 dispose，会在退场动画期间撞上「TextEditingController used after being disposed」。
+class _ItemDialog extends StatefulWidget {
+  final MaintenanceItem? item;
+
+  const _ItemDialog({this.item});
+
+  @override
+  State<_ItemDialog> createState() => _ItemDialogState();
+}
+
+class _ItemDialogState extends State<_ItemDialog> {
+  late final _nameCtrl = TextEditingController(text: widget.item?.name ?? '');
+  late final _intervalCtrl =
+      TextEditingController(text: '${widget.item?.intervalKm ?? 300}');
+  late final _daysCtrl =
+      TextEditingController(text: '${widget.item?.intervalDays ?? 90}');
+  String? _nameError;
+  String? _intervalError;
+  String? _daysError;
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _intervalCtrl.dispose();
+    _daysCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final name = _nameCtrl.text.trim();
+    final rawDays = _daysCtrl.text.trim();
+    final interval = int.tryParse(_intervalCtrl.text.trim());
+    final days = rawDays.isEmpty ? 0 : int.tryParse(rawDays);
+    final nameErr = name.isEmpty ? '请填项目名称' : null;
+    final intervalErr = interval == null
+        ? '请填数字'
+        : (interval <= 0 ? '里程阈值需大于 0' : null);
+    final daysErr =
+        days == null ? '请填数字' : (days < 0 ? '不能为负，0 表示只按里程' : null);
+    if (nameErr != null || intervalErr != null || daysErr != null) {
+      setState(() {
+        _nameError = nameErr;
+        _intervalError = intervalErr;
+        _daysError = daysErr;
+      });
+      return;
+    }
+    Navigator.pop(
+      context,
+      (name: name, intervalKm: interval!, intervalDays: days!),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.item == null ? '新增保养项' : '编辑保养项'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _nameCtrl,
+            autofocus: widget.item == null,
+            decoration: InputDecoration(
+                labelText: '项目名称',
+                hintText: '如 轮组 / 坐垫 / 前叉',
+                border: const OutlineInputBorder(),
+                errorText: _nameError),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _intervalCtrl,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(
+                labelText: '里程阈值 (km)',
+                suffixText: 'km',
+                border: const OutlineInputBorder(),
+                errorText: _intervalError),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _daysCtrl,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(
+                labelText: '时间阈值 (天，0 = 只按里程)',
+                suffixText: '天',
+                border: const OutlineInputBorder(),
+                errorText: _daysError),
+          ),
         ],
       ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(context), child: const Text('取消')),
+        FilledButton(onPressed: _submit, child: const Text('保存')),
+      ],
+    );
+  }
+}
+
+/// 记录停车位置弹窗。空内容保存 = 清除已记录的位置（以前这个约定只写在代码里）。
+class _ParkingDialog extends StatefulWidget {
+  final String initial;
+
+  const _ParkingDialog({required this.initial});
+
+  @override
+  State<_ParkingDialog> createState() => _ParkingDialogState();
+}
+
+class _ParkingDialogState extends State<_ParkingDialog> {
+  late final _ctrl = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('记录停车位置'),
+      content: TextField(
+        controller: _ctrl,
+        autofocus: true,
+        decoration: const InputDecoration(
+          hintText: '如 商场 B2 停车区 / 公司东门车架',
+          border: OutlineInputBorder(),
+          helperText: '留空保存 = 清除已记录的停车位置',
+        ),
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(context), child: const Text('取消')),
+        FilledButton(
+            onPressed: () => Navigator.pop(context, _ctrl.text),
+            child: const Text('保存')),
+      ],
     );
   }
 }

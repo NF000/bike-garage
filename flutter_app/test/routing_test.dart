@@ -119,6 +119,27 @@ void main() {
     expect(find.text('隐私与权限说明'), findsOneWidget);
   });
 
+  testWidgets('首页「保养」圆钮带 action=service 进详情，不再只是弹提示', (tester) async {
+    final router = createAppRouter();
+    addTearDown(router.dispose);
+    await pumpApp(tester, router, garageBikes: [allBikes.first]);
+
+    await tester.tap(find.text('保养'));
+    await tester.pump();
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 250)));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    expect(router.state.uri.path, '/detail/${allBikes.first.id}');
+    expect(router.state.uri.queryParameters['action'], 'service',
+        reason: '保养入口必须区别于「详情」入口');
+    expect(find.text('部件保养'), findsOneWidget);
+    // 旧实现用一句「向下滚动可查看部件保养」糊过去，现在是真滚动，不该再弹
+    expect(find.text('向下滚动可查看部件保养'), findsNothing);
+  });
+
   testWidgets('桌面组件深链只传 id，与列表点击落到同一详情路由', (tester) async {
     final router = createAppRouter();
     addTearDown(router.dispose);

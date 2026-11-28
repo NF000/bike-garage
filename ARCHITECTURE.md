@@ -133,6 +133,10 @@ flowchart TB
   投影因此不能运行时绘制，改为烘焙进 PNG。
 - **双 Provider 而非单 Provider 自适应**：两个尺寸各有独立布局与 receiver，逻辑共用一个基类，
   刷新时必须循环通知两次。
+- **详情页用 SingleChildScrollView 而不是 ListView**：组件「保养」圆钮与首页「保养」
+  圆钮都是 `/detail/:id?action=service`，要滚到部件保养卡。惰性列表里视口外的卡片
+  根本不会 build，`Scrollable.ensureVisible` 拿不到 context。详情内容固定且不长，
+  eager build 的代价可以接受，换来一个可靠的锚点。
 - **公式单点化**：里程碑目标只在 `odo_goal.dart` 定义，避免 Dart 与 Kotlin 各写一份后行为漂移。
   进度**百分比**同样单点：`odoProgress()` 的 `fraction` 给 App hero，`percent` 推给原生 ProgressBar。
   语义定为「本周期完成度」（上一个整千 → 下一个整千，跨整千重置）——早期 Kotlin 用

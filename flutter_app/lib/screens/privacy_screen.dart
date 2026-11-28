@@ -34,7 +34,7 @@ class PrivacyScreen extends StatelessWidget {
           _Section(
             title: '密钥存在哪',
             body: 'API Key 以明文存在手机应用私有目录的 lookup_config.json 里。'
-                '它不写进代码、不打包进 APK、不进版本库，也**不进导出的备份包**。'
+                '它不写进代码、不打包进 APK、不进版本库，也不进导出的备份包。'
                 'Android 应用私有目录按 UID 隔离，其他 App 读不到。',
           ),
           _Section(

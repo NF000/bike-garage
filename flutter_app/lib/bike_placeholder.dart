@@ -72,7 +72,7 @@ class BikeImageWidget extends StatelessWidget {
         image,
         fit: fit,
         cacheWidth: cacheWidth,
-        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+        errorBuilder: (_, __, ___) => const _BrokenImageHint(),
       );
     }
     if (_isWebImage(image)) {
@@ -80,7 +80,7 @@ class BikeImageWidget extends StatelessWidget {
         image,
         fit: fit,
         cacheWidth: cacheWidth,
-        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+        errorBuilder: (_, __, ___) => const _BrokenImageHint(),
       );
     }
     return _LocalImage(path: image, fit: fit, cacheWidth: cacheWidth);
@@ -102,14 +102,47 @@ class _LocalImage extends StatelessWidget {
     return FutureBuilder<bool>(
       future: _isPrivatePath(path),
       builder: (context, snapshot) {
-        if (snapshot.data != true) return const SizedBox.shrink();
+        // 路径校验还没回来时保持空白，避免「先闪一下失效提示再出图」
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const SizedBox.shrink();
+        }
+        if (snapshot.data != true) return const _BrokenImageHint();
         return Image.file(
           File(path),
           fit: fit,
           cacheWidth: cacheWidth,
-          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+          errorBuilder: (_, __, ___) => const _BrokenImageHint(),
         );
       },
+    );
+  }
+}
+
+/// 图片文件丢失 / 解不出来时的显式提示。
+/// 以前这里返回 `SizedBox.shrink()`，用户只看到一块空的浅灰底，
+/// 分不清「这辆车没设图」和「图坏了」。
+class _BrokenImageHint extends StatelessWidget {
+  const _BrokenImageHint();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Center(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Padding(
+          padding: EdgeInsets.all(8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.broken_image_outlined,
+                  size: 28, color: AppTheme.textHint),
+              SizedBox(height: 4),
+              Text('图片已丢失',
+                  style: TextStyle(fontSize: 11, color: AppTheme.textHint)),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

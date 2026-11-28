@@ -8,104 +8,131 @@ import 'theme.dart';
 import 'widget_helper.dart';
 
 /// 「记一次骑行」的输入：公里必填，花费可选（没花钱就留空）。
-/// 返回 null 表示用户取消或输入非法；不碰数据层，写入统一由 AppActions 负责。
+/// 返回 null 表示用户取消；输入非法时弹窗不关闭，错误挂在对应输入框上。
 typedef RideLogInput = ({int km, double costYuan});
 
-Future<RideLogInput?> askRideKm(BuildContext context, Bike bike) async {
-  final kmCtrl = TextEditingController();
-  final costCtrl = TextEditingController();
-  try {
-    final result = await showDialog<RideLogInput>(
+Future<RideLogInput?> askRideKm(BuildContext context, Bike bike) =>
+    showDialog<RideLogInput>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('记一次骑行'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('当前累计 ${bike.odometerKm} km',
-                  style: AppTheme.figure(
-                      size: AppTheme.fsMeta,
-                      weight: FontWeight.w400,
-                      color: AppTheme.textSecondary)),
-              const SizedBox(height: 10),
-              TextField(
-                controller: kmCtrl,
-                autofocus: true,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: '本次骑行 (km)',
-                  suffixText: 'km',
-                  border: OutlineInputBorder(),
-                ),
-                onSubmitted: (_) => Navigator.pop(
-                    ctx, _parse(kmCtrl.text, costCtrl.text)),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: costCtrl,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(
-                  labelText: '本次花费 (选填)',
-                  suffixText: '元',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: AppTheme.spaceControl,
-                children: [10, 20, 30, 50]
-                    .map((v) => ActionChip(
-                          label: Text('$v km'),
-                          onPressed: () {
-                            kmCtrl.text = '$v';
-                            setDialogState(() {});
-                          },
-                        ))
-                    .toList(),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () =>
-                  Navigator.pop(ctx, _parse(kmCtrl.text, costCtrl.text)),
-              child: const Text('保存'),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => _RideDialog(bike: bike),
     );
 
-    if (result == null) return null;
-    if (result.km <= 0 || result.km > 1000) {
-      if (context.mounted) _snack(context, '请填 1–1000 之间的公里数');
-      return null;
-    }
-    if (result.costYuan < 0 || result.costYuan > 100000) {
-      if (context.mounted) _snack(context, '花费请填 0–100000 之间的数字');
-      return null;
-    }
-    return result;
-  } finally {
-    kmCtrl.dispose();
-    costCtrl.dispose();
-  }
+/// 弹窗自身持有 controller 与校验状态：
+/// 如果由调用方 `await showDialog(...)` 之后立刻 dispose，退场动画期间
+/// TextField 仍会重建并访问 controller，debug 下直接抛
+/// 「A TextEditingController was used after being disposed」。
+/// 交给 State.dispose 处理，时机才和组件销毁一致。
+class _RideDialog extends StatefulWidget {
+  final Bike bike;
+
+  const _RideDialog({required this.bike});
+
+  @override
+  State<_RideDialog> createState() => _RideDialogState();
 }
 
-RideLogInput? _parse(String rawKm, String rawCost) {
-  final km = int.tryParse(rawKm.trim());
-  if (km == null) return null;
-  final costText = rawCost.trim();
-  final cost = costText.isEmpty
-      ? 0.0
-      : (double.tryParse(costText) ?? 0.0);
-  return (km: km, costYuan: cost);
+class _RideDialogState extends State<_RideDialog> {
+  final _kmCtrl = TextEditingController();
+  final _costCtrl = TextEditingController();
+  String? _kmError;
+  String? _costError;
+
+  @override
+  void dispose() {
+    _kmCtrl.dispose();
+    _costCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final rawKm = _kmCtrl.text.trim();
+    final rawCost = _costCtrl.text.trim();
+    final km = int.tryParse(rawKm);
+    final cost = rawCost.isEmpty ? 0.0 : double.tryParse(rawCost);
+    final kmErr = rawKm.isEmpty
+        ? '请填本次骑行公里数'
+        : (km == null
+            ? '只能填整数公里，12.5 请记 12 或 13'
+            : (km <= 0 || km > 1000 ? '请填 1–1000 之间的公里数' : null));
+    final costErr = cost == null
+        ? '请填数字，或留空'
+        : (cost < 0 || cost > 100000 ? '花费请填 0–100000 之间' : null);
+    if (kmErr != null || costErr != null) {
+      setState(() {
+        _kmError = kmErr;
+        _costError = costErr;
+      });
+      return;
+    }
+    Navigator.pop(context, (km: km!, costYuan: cost!));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('记一次骑行'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('当前累计 ${widget.bike.odometerKm} km',
+              style: AppTheme.figure(
+                  size: AppTheme.fsMeta,
+                  weight: FontWeight.w400,
+                  color: AppTheme.textSecondary)),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _kmCtrl,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(
+              labelText: '本次骑行 (km)',
+              suffixText: 'km',
+              border: const OutlineInputBorder(),
+              errorText: _kmError,
+            ),
+            onSubmitted: (_) => _submit(),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _costCtrl,
+            keyboardType:
+                const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: '本次花费 (选填)',
+              suffixText: '元',
+              border: const OutlineInputBorder(),
+              errorText: _costError,
+            ),
+            onSubmitted: (_) => _submit(),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: AppTheme.spaceControl,
+            children: [10, 20, 30, 50]
+                .map((v) => ActionChip(
+                      label: Text('$v km'),
+                      onPressed: () => setState(() {
+                        _kmCtrl.text = '$v';
+                        _kmError = null;
+                      }),
+                    ))
+                .toList(),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: const Text('保存'),
+        ),
+      ],
+    );
+  }
 }
 
 /// 纯编排：累加车辆里程 → 记骑行日志 → 里程摊到这辆车所有保养项 →
@@ -129,6 +156,3 @@ Future<Bike> recordRide(
   }
   return updated;
 }
-
-void _snack(BuildContext context, String text) =>
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));

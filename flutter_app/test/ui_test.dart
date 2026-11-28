@@ -192,6 +192,8 @@ void main() {
       expect(find.text('唯一的联网点'), findsOneWidget);
       expect(find.text('系统备份与换机迁移'), findsOneWidget);
       expect(find.text('申请了哪些权限'), findsOneWidget);
+      // 正文是纯 Text，不解析 Markdown：出现过裸 `**不进导出的备份包**`
+      expect(find.textContaining('**'), findsNothing);
     });
   });
 
