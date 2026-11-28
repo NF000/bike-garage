@@ -144,14 +144,19 @@ String rideLoggedMessage(int km, Bike updated, double costYuan) =>
 /// 纯编排：累加车辆里程 → 记骑行日志 → 里程摊到这辆车所有保养项 →
 /// 若这辆车正在桌面组件上，刷新组件（含下次保养提醒）。
 /// 不依赖 BuildContext，便于单测；响应式刷新由调用方 AppActions 统一 bump。
+///
+/// [at] / [source] 供文件导入使用：把骑行日期还原成文件里的日期，
+/// 并带上文件指纹，便于之后按来源展示与去重。
 Future<Bike> recordRide(
   Bike bike,
   int km, {
   double costYuan = 0,
+  DateTime? at,
+  String source = '',
 }) async {
   final updated = bike.copyWith(odometerKm: bike.odometerKm + km);
   await BikeStore.add(updated);
-  await RideStore.add(bike.id, km, costYuan: costYuan);
+  await RideStore.add(bike.id, km, costYuan: costYuan, at: at, source: source);
   await MaintenanceItemStore.addKmForBike(
     bike.id,
     km,

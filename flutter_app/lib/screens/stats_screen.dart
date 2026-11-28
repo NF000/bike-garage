@@ -210,9 +210,12 @@ class StatsScreen extends ConsumerWidget {
                       size: 20, color: AppTheme.primary),
                   title: Text(_nameFor(bikes, e.bikeId),
                       style: const TextStyle(fontSize: AppTheme.fsMeta)),
-                  subtitle: Text(fmtTime(e.millis),
+                  subtitle: Text(
+                      '${fmtTime(e.millis)}'
+                      '${e.isImported ? ' · ${e.sourceLabel}' : ''}',
                       style: const TextStyle(
-                          fontSize: AppTheme.fsMeta, color: AppTheme.textSecondary)),
+                          fontSize: AppTheme.fsMeta,
+                          color: AppTheme.textSecondary)),
                   trailing: Text('+${AppTheme.formatKm(e.km)} km',
                       style: AppTheme.figure(
                           size: AppTheme.fsBody, color: AppTheme.primary)),

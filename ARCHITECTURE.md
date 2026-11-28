@@ -73,6 +73,7 @@ flowchart TB
 | 持久化 | JSON + 文件 | `lib/bike_store.dart` | 原子写、单条坏记录跳过、损坏备份、图片导入与孤儿清理 |
 | 备份导出 / 导入 | zip + 系统分享 | `lib/backup.dart`、`lib/backup_io.dart` | 纯逻辑与 IO 分层；密钥白名单不进包；合并不覆盖；体积上限；新增 `garage_report.csv` 人类可读明细与 `maintenance_items.json` 恢复；真文件往返测试 |
 | 骑行 / 保养 | 纯 Dart + JSON | `lib/ride_store.dart`、`lib/maintenance.dart`、`lib/ride_actions.dart` | 骑行日志含花费；部件保养项各自持有已跑公里 + 里程阈值与上次保养时间 + 天数阈值；`maintenanceStatus(it, now)` 单点算双轴「谁先到算谁」，一次骑行里程只摊到该车所有项目，组件/首页/详情/通知共用同一判定 |
+| 骑行文件导入 | 纯 Dart（`xml`）+ 系统文件选择器 | `lib/ride_import.dart`、`lib/ride_import_io.dart` | GPX 按轨迹点算球面距离、TCX 读 `DistanceMeters`、FIT 读二进制累计距离；文件内容指纹写进 `RideEntry.source` 去重，日期取文件里的开始时间；解析与 IO 分层，解析层可单测 |
 | 到期通知 | flutter_local_notifications + workmanager | `lib/notification_content.dart`、`lib/notification_service.dart` | 纯逻辑（聚合文案 / 稳定哈希 / 指纹去重）与 IO 分层；每日后台读本地 JSON 判定到期；**通知权限由用户主动开启**（车库页提示条 → 点才申请，启动不弹）；通知 payload 只带车 id，点击走 go_router 深链 |
 | 车库读写编排 | 纯 Dart（不依赖 BuildContext） | `lib/garage_actions.dart` | 加入车库去重、删车时组件回退、保存后孤儿图清理与按条件刷组件、表单构车；从各 Screen 抽出，可单测 |
 | 组件桥 | `home_widget` 0.9.2+1 + 自定义直刷通道 | `lib/widget_helper.dart`、`MainActivity.kt` | 按真实宽高比离屏渲染车图、写 SharedPreferences；刷新走 `com.feige.bikegarage/widget` 直调 `AppWidgetManager.updateAppWidget`（不依赖广播）；`buildWidgetData` 为纯函数，数据组装可单测；返回刷新实例数供界面提示 |
@@ -133,6 +134,10 @@ flowchart TB
   投影因此不能运行时绘制，改为烘焙进 PNG。
 - **双 Provider 而非单 Provider 自适应**：两个尺寸各有独立布局与 receiver，逻辑共用一个基类，
   刷新时必须循环通知两次。
+- **导入只读字节、不碰权限**：GPX / TCX / FIT 的解析全在纯 Dart 层（`ride_import.dart`），
+  XML 按 local name 找节点（兼容带命名空间前缀的导出文件），FIT 只实现到「记录 / 会话消息里的
+  距离与开始时间」这一段够用的规范；格式判定先看扩展名、再按内容嗅探，改名的文件也能导入。
+  去重不额外建索引文件：文件内容指纹直接写进 `RideEntry.source`，导入备份时自然一起带走。
 - **组件刷新不靠广播**：`home_widget.updateWidget` 在原生侧只是给接收器
   `sendBroadcast`，接收器是 `exported="false"`，在 MagicOS / EMUI 上这种自我广播会被吞
   （症状：首次添加组件正常，之后主动刷新全无反应且无报错）。现在 Dart 写完数据后走

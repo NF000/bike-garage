@@ -9,6 +9,7 @@ import 'lookup_config.dart';
 import 'maintenance.dart';
 import 'models.dart';
 import 'ride_actions.dart';
+import 'ride_import.dart';
 import 'ride_store.dart';
 import 'service_actions.dart';
 import 'service_log.dart';
@@ -138,6 +139,24 @@ final bikeByIdProvider = FutureProvider.family<Bike?, String>((ref, id) async {
   return findBikeById(id);
 });
 
+/// 一次文件导入的结果。
+class RideImportOutcome {
+  /// 导入后的车辆（含新里程）；重复导入时就是原车辆。
+  final Bike bike;
+
+  /// 实际写入的公里数。
+  final int km;
+
+  /// 该文件之前已经导入过，本次跳过。
+  final bool duplicated;
+
+  const RideImportOutcome({
+    required this.bike,
+    this.km = 0,
+    this.duplicated = false,
+  });
+}
+
 /// 写操作收口。每个方法内部完成「落盘 + 必要副作用 + bump」，
 /// 调用方不需要知道版本号机制，也不会漏 bump。
 class AppActions {
@@ -222,6 +241,29 @@ class AppActions {
       await updateBikeWidget(bike);
     }
     _bumpGarage();
+  }
+
+  /// 导入一条骑行（GPX / TCX / FIT）。
+  ///
+  /// 去重：同一份文件（内容指纹相同）只导一次，避免重复点导致里程翻倍。
+  /// 里程按 App 的整数公里口径取整；日期用文件里的开始时间。
+  Future<RideImportOutcome> importRide(Bike bike, ImportedRide ride) async {
+    final existing = await RideStore.load();
+    if (RideStore.hasImportedSource(existing, ride.sourceKey)) {
+      return RideImportOutcome(duplicated: true, bike: bike);
+    }
+    final km = ride.roundedKm;
+    if (km <= 0) {
+      throw const RideImportException('这次骑行不到 1 km，未导入');
+    }
+    final updated = await recordRide(
+      bike,
+      km,
+      at: ride.startedAt,
+      source: ride.sourceKey,
+    );
+    _bumpGarage();
+    return RideImportOutcome(bike: updated, km: km, duplicated: false);
   }
 
   /// 保存/清除停车位置。若这辆车正显示在桌面组件上，同步刷新组件。

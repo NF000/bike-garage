@@ -15,20 +15,34 @@ class RideEntry {
   /// 本次骑行花费（元）。旧记录没有这个字段，按 0 处理。
   final double costYuan;
 
+  /// 记录来源：'' = 手动录入；'gpx:xxxx' / 'tcx:xxxx' / 'fit:xxxx' = 文件导入。
+  /// 后缀是文件内容指纹，用来防同一条骑行被重复导入。
+  final String source;
+
   const RideEntry({
     required this.bikeId,
     required this.km,
     required this.millis,
     this.costYuan = 0,
+    this.source = '',
   });
 
   DateTime get date => DateTime.fromMillisecondsSinceEpoch(millis);
+
+  bool get isImported => source.isNotEmpty;
+
+  String get sourceLabel {
+    if (source.isEmpty) return '手动录入';
+    final format = source.split(':').first.toUpperCase();
+    return '$format 导入';
+  }
 
   Map<String, dynamic> toJson() => {
         'bikeId': bikeId,
         'km': km,
         'millis': millis,
         'costYuan': costYuan,
+        'source': source,
       };
 
   factory RideEntry.fromJson(Map<String, dynamic> json) => RideEntry(
@@ -36,6 +50,7 @@ class RideEntry {
         km: int.tryParse('${json['km']}') ?? 0,
         millis: int.tryParse('${json['millis']}') ?? 0,
         costYuan: double.tryParse('${json['costYuan']}') ?? 0,
+        source: json['source'] as String? ?? '',
       );
 }
 
@@ -88,6 +103,8 @@ class RideStore {
     String bikeId,
     int km, {
     double costYuan = 0,
+    DateTime? at,
+    String source = '',
   }) async {
     final entries = await load();
     entries.insert(
@@ -95,14 +112,19 @@ class RideStore {
         RideEntry(
           bikeId: bikeId,
           km: km,
-          millis: DateTime.now().millisecondsSinceEpoch,
+          millis: (at ?? DateTime.now()).millisecondsSinceEpoch,
           costYuan: costYuan,
+          source: source,
         ));
     if (entries.length > _maxEntries) {
       entries.removeRange(_maxEntries, entries.length);
     }
     await _save(entries);
   }
+
+  /// 是否已经导入过同一个文件（按内容指纹判断）。纯函数，方便单测。
+  static bool hasImportedSource(List<RideEntry> entries, String source) =>
+      source.isNotEmpty && entries.any((e) => e.source == source);
 
   static Future<void> _save(List<RideEntry> entries) async {
     final raw = jsonEncode(entries.map((e) => e.toJson()).toList());

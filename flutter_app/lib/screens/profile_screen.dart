@@ -6,13 +6,17 @@ import '../async_ui.dart';
 import '../backup.dart';
 import '../backup_io.dart';
 import '../bike_placeholder.dart';
+import '../fmt.dart';
 import '../maintenance.dart';
 import '../models.dart';
 import '../notification_service.dart';
 import '../providers.dart';
 import '../ride_actions.dart';
+import '../ride_import.dart';
+import '../ride_import_io.dart';
 import '../ride_store.dart';
 import '../theme.dart';
+import '../widgets/import_ride_dialog.dart';
 
 /// 我的车库（路由：`/garage`）。
 /// 数据与桌面组件绑定状态全部来自 Riverpod，写操作统一走 appActionsProvider；
@@ -130,6 +134,55 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     }
   }
 
+  /// 导入骑行记录（GPX / TCX / FIT）。
+  ///
+  /// 全本地：选文件 → 解析 → 确认车辆 → 写里程 + 骑行日志 + 保养摊销 + 刷组件。
+  /// 不申请定位权限、不联网，也不依赖码表账号。
+  Future<void> _importRide() async {
+    final bikes = ref.read(bikesProvider).value ?? const <Bike>[];
+    if (bikes.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('先在车库添加一辆车，再导入骑行记录')),
+      );
+      return;
+    }
+    try {
+      final ride = await pickAndParseRideFile();
+      if (ride == null || !mounted) return;
+      final bike = await showImportRideDialog(
+        context,
+        ride: ride,
+        bikes: bikes,
+        // 默认记到桌面组件绑定的那辆车，符合「我骑的就是这辆」的直觉
+        preferredBikeId: ref.read(widgetBikeIdProvider).value,
+      );
+      if (bike == null || !mounted) return;
+
+      final outcome = await ref.read(appActionsProvider).importRide(bike, ride);
+      if (!mounted) return;
+      final date = ride.startedAt == null ? '' : '（${fmtDay(ride.startedAt!)}）';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(outcome.duplicated
+              ? '这个文件之前导入过，已跳过：${ride.fileName}'
+              : '已导入 ${AppTheme.formatKm(outcome.km)} km$date'
+                  ' → ${outcome.bike.displayName} 累计 '
+                  '${AppTheme.formatKm(outcome.bike.odometerKm)} km'),
+        ),
+      );
+    } on RideImportException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('导入失败：${e.message}')));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('导入失败：$e')));
+      }
+    }
+  }
+
   Future<void> _setWidget(Bike bike) async {
     try {
       // 走 AppActions：写原生绑定后 bump 绑定版本号，「桌面组件中」角标与
@@ -161,8 +214,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
   }
 
-  Future<void> _confirmDelete(Bike bike) async {
-    final ok = await showDialog<bool>(
+  Future<void> _confirmDelete(Bike bike) async {    final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('删除车辆'),
@@ -232,6 +284,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   onPrivacy: () => context.push('/settings/privacy'),
                   onExport: _exportBackup,
                   onImport: _importBackup,
+                  onImportRide: _importRide,
                 ),
                 // 通知权限改为「用户主动开启」：冷启动弹授权框没人看得懂，
                 // 拒一次之后系统就不再给机会。这里只在没授权时给一条可点的提示。
@@ -305,6 +358,7 @@ class _MineHeader extends StatelessWidget {
   final VoidCallback onPrivacy;
   final VoidCallback onExport;
   final VoidCallback onImport;
+  final VoidCallback onImportRide;
 
   const _MineHeader({
     required this.bikeCount,
@@ -316,6 +370,7 @@ class _MineHeader extends StatelessWidget {
     required this.onPrivacy,
     required this.onExport,
     required this.onImport,
+    required this.onImportRide,
   });
 
   @override
@@ -395,6 +450,12 @@ class _MineHeader extends StatelessWidget {
           title: '导入备份',
           subtitle: '合并不覆盖已有数据',
           onTap: onImport,
+        ),
+        _MineTile(
+          icon: Icons.route_outlined,
+          title: '导入骑行记录',
+          subtitle: 'GPX / TCX / FIT 文件，本地解析不计流量',
+          onTap: onImportRide,
         ),
         _MineTile(
           icon: Icons.privacy_tip_outlined,
