@@ -17,6 +17,7 @@ import 'screens/home_screen.dart';
 import 'screens/lookup_settings_screen.dart';
 import 'screens/privacy_screen.dart';
 import 'screens/profile_screen.dart';
+import 'screens/rides_screen.dart';
 import 'screens/stats_screen.dart';
 import 'theme.dart';
 import 'widget_helper.dart';
@@ -163,6 +164,12 @@ GoRouter createAppRouter() => GoRouter(
         GoRoute(
           path: '/stats',
           builder: (context, state) => const StatsScreen(),
+        ),
+        GoRoute(
+          path: '/rides',
+          builder: (context, state) => RidesScreen(
+            initialBikeId: state.uri.queryParameters['bike'],
+          ),
         ),
         GoRoute(
           path: '/settings',

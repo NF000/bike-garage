@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:bike_garage/local_data.dart';
 import 'package:bike_garage/models.dart';
 import 'package:bike_garage/providers.dart';
+import 'package:bike_garage/ride_store.dart';
+import 'package:bike_garage/screens/rides_screen.dart';
 import 'package:bike_garage/screens/add_bike_screen.dart';
 import 'package:bike_garage/screens/detail_screen.dart';
 import 'package:bike_garage/screens/home_screen.dart';
@@ -201,6 +203,83 @@ void main() {
       expect(find.text('申请了哪些权限'), findsOneWidget);
       // 正文是纯 Text，不解析 Markdown：出现过裸 `**不进导出的备份包**`
       expect(find.textContaining('**'), findsNothing);
+    });
+  });
+
+  group('骑行记录 RidesScreen', () {
+    testWidgets('列表展示记录、来源标签与合计', (tester) async {
+      await pumpPage(
+        tester,
+        const RidesScreen(),
+        wrap: (child) => ProviderScope(
+          overrides: [
+            bikesProvider.overrideWith((ref) async => [allBikes.first]),
+            ridesProvider.overrideWith((ref) async => [
+                  RideEntry(
+                    id: 'r1',
+                    bikeId: allBikes.first.id,
+                    km: 23,
+                    millis: DateTime(2026, 11, 20, 8, 15)
+                        .millisecondsSinceEpoch,
+                  ),
+                  RideEntry(
+                    id: 'r2',
+                    bikeId: allBikes.first.id,
+                    km: 12,
+                    millis: DateTime(2026, 11, 21, 7, 30)
+                        .millisecondsSinceEpoch,
+                    source: 'gpx:abc',
+                    note: '早骑',
+                  ),
+                ]),
+          ],
+          child: child,
+        ),
+      );
+
+      expect(find.text('2 条 · 35 km'), findsOneWidget);
+      expect(find.text('23 km'), findsOneWidget);
+      expect(find.text('手动录入'), findsOneWidget);
+      expect(find.text('GPX 导入'), findsOneWidget);
+      // 备注会出现在副标题里
+      expect(find.textContaining('早骑'), findsOneWidget);
+      // 筛选条
+      expect(find.text('全部车辆'), findsOneWidget);
+      expect(find.text('导入'), findsOneWidget);
+    });
+
+    testWidgets('按来源筛选后只剩导入记录', (tester) async {
+      await pumpPage(
+        tester,
+        const RidesScreen(),
+        wrap: (child) => ProviderScope(
+          overrides: [
+            bikesProvider.overrideWith((ref) async => [allBikes.first]),
+            ridesProvider.overrideWith((ref) async => [
+                  RideEntry(
+                    id: 'r1',
+                    bikeId: allBikes.first.id,
+                    km: 23,
+                    millis: DateTime(2026, 11, 20).millisecondsSinceEpoch,
+                  ),
+                  RideEntry(
+                    id: 'r2',
+                    bikeId: allBikes.first.id,
+                    km: 12,
+                    millis: DateTime(2026, 11, 21).millisecondsSinceEpoch,
+                    source: 'gpx:abc',
+                  ),
+                ]),
+          ],
+          child: child,
+        ),
+      );
+
+      await tester.tap(find.text('导入'));
+      await tester.pump();
+
+      expect(find.text('1 条 · 12 km'), findsOneWidget);
+      expect(find.text('手动录入'), findsNothing);
     });
   });
 

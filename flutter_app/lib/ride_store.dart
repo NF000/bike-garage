@@ -8,6 +8,10 @@ import 'web_storage.dart';
 
 /// 一次骑行记录。独立于 Bike 存，避免车辆 JSON 随记录增长而变臃肿。
 class RideEntry {
+  /// 稳定 id：编辑 / 删除时按它定位。旧记录没有这个字段，
+  /// 加载时会用 `r-<millis>-<bikeId>` 补出来（同一份数据每次算出的值一致）。
+  final String id;
+
   final String bikeId;
   final int km;
   final int millis;
@@ -19,13 +23,21 @@ class RideEntry {
   /// 后缀是文件内容指纹，用来防同一条骑行被重复导入。
   final String source;
 
+  /// 备注（可选）：导入时留空，用户可就手补一句。
+  final String note;
+
   const RideEntry({
+    this.id = '',
     required this.bikeId,
     required this.km,
     required this.millis,
     this.costYuan = 0,
     this.source = '',
+    this.note = '',
   });
+
+  /// 实际使用的标识（老记录没有 id 时派生一个稳定值）。
+  String get key => id.isNotEmpty ? id : 'r-$millis-$bikeId';
 
   DateTime get date => DateTime.fromMillisecondsSinceEpoch(millis);
 
@@ -37,26 +49,65 @@ class RideEntry {
     return '$format 导入';
   }
 
+  RideEntry copyWith({
+    String? id,
+    String? bikeId,
+    int? km,
+    int? millis,
+    double? costYuan,
+    String? source,
+    String? note,
+  }) =>
+      RideEntry(
+        id: id ?? this.id,
+        bikeId: bikeId ?? this.bikeId,
+        km: km ?? this.km,
+        millis: millis ?? this.millis,
+        costYuan: costYuan ?? this.costYuan,
+        source: source ?? this.source,
+        note: note ?? this.note,
+      );
+
   Map<String, dynamic> toJson() => {
+        'id': key,
         'bikeId': bikeId,
         'km': km,
         'millis': millis,
         'costYuan': costYuan,
         'source': source,
+        'note': note,
       };
 
-  factory RideEntry.fromJson(Map<String, dynamic> json) => RideEntry(
-        bikeId: json['bikeId'] as String? ?? '',
-        km: int.tryParse('${json['km']}') ?? 0,
-        millis: int.tryParse('${json['millis']}') ?? 0,
-        costYuan: double.tryParse('${json['costYuan']}') ?? 0,
-        source: json['source'] as String? ?? '',
-      );
+  factory RideEntry.fromJson(Map<String, dynamic> json) {
+    final bikeId = json['bikeId'] as String? ?? '';
+    final millis = _asInt(json['millis']);
+    final rawId = json['id'] as String? ?? '';
+    return RideEntry(
+      id: rawId.isNotEmpty ? rawId : 'r-$millis-$bikeId',
+      bikeId: bikeId,
+      km: _asInt(json['km']),
+      millis: millis,
+      costYuan: double.tryParse('${json['costYuan']}') ?? 0,
+      source: json['source'] as String? ?? '',
+      note: json['note'] as String? ?? '',
+    );
+  }
+}
+
+/// 容错取整：旧数据里 km / millis 可能是 double 或字符串。
+int _asInt(Object? value) {
+  if (value is int) return value;
+  if (value is num) return value.round();
+  final text = value?.toString().trim() ?? '';
+  if (text.isEmpty) return 0;
+  return int.tryParse(text) ?? double.tryParse(text)?.round() ?? 0;
 }
 
 class RideStore {
   static const String _fileName = 'ride_log.json';
-  static const int _maxEntries = 500;
+  /// 日志上限。原来 500 条：一次性导入几年码表记录会把最旧的顶掉，
+  /// 提到 5000 后大约够 10 年（每天一条）的记录量，文件仍在几百 KB 级别。
+  static const int _maxEntries = 5000;
 
   static Future<File> _file() async {
     final dir = await getApplicationDocumentsDirectory();
@@ -105,21 +156,46 @@ class RideStore {
     double costYuan = 0,
     DateTime? at,
     String source = '',
+    String note = '',
   }) async {
     final entries = await load();
+    final millis = (at ?? DateTime.now()).millisecondsSinceEpoch;
     entries.insert(
         0,
         RideEntry(
+          id: 'r-$millis-$bikeId',
           bikeId: bikeId,
           km: km,
-          millis: (at ?? DateTime.now()).millisecondsSinceEpoch,
+          millis: millis,
           costYuan: costYuan,
           source: source,
+          note: note,
         ));
     if (entries.length > _maxEntries) {
       entries.removeRange(_maxEntries, entries.length);
     }
     await _save(entries);
+  }
+
+  /// 按 id 替换一条记录（编辑用）。
+  static Future<bool> update(RideEntry entry) async {
+    final entries = await load();
+    final index = entries.indexWhere((e) => e.key == entry.key);
+    if (index < 0) return false;
+    entries[index] = entry.copyWith(id: entry.key);
+    entries.sort((a, b) => b.millis.compareTo(a.millis));
+    await _save(entries);
+    return true;
+  }
+
+  /// 按 id 删除一条记录。返回是否真的删掉了。
+  static Future<bool> remove(String id) async {
+    final entries = await load();
+    final before = entries.length;
+    entries.removeWhere((e) => e.key == id);
+    if (entries.length == before) return false;
+    await _save(entries);
+    return true;
   }
 
   /// 是否已经导入过同一个文件（按内容指纹判断）。纯函数，方便单测。

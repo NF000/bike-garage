@@ -7,14 +7,15 @@ import '../theme.dart';
 
 /// 导入前的确认弹窗：先给用户看清「解析出了什么」，再选记到哪辆车。
 ///
-/// 只做确认，不写数据——落盘由 AppActions.importRide 负责。
+/// 支持多选文件：显示文件数、合计里程，以及前几个文件名。
+/// 只做确认，不写数据——落盘由 AppActions.importRides 负责。
 Future<Bike?> showImportRideDialog(
   BuildContext context, {
-  required ImportedRide ride,
+  required List<ImportedRide> rides,
   required List<Bike> bikes,
   String? preferredBikeId,
 }) {
-  if (bikes.isEmpty) return Future<Bike?>.value(null);
+  if (bikes.isEmpty || rides.isEmpty) return Future<Bike?>.value(null);
   var selected = bikes.first;
   if (preferredBikeId != null) {
     for (final bike in bikes) {
@@ -24,6 +25,9 @@ Future<Bike?> showImportRideDialog(
       }
     }
   }
+
+  final totalKm = rides.fold<double>(0, (sum, r) => sum + r.km);
+  final single = rides.length == 1 ? rides.first : null;
 
   return showDialog<Bike>(
     context: context,
@@ -35,21 +39,30 @@ Future<Bike?> showImportRideDialog(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _InfoRow(label: '文件', value: ride.fileName),
-              _InfoRow(label: '格式', value: ride.formatLabel),
-              _InfoRow(
-                label: '日期',
-                value: ride.startedAt == null
-                    ? '文件里没有时间，按今天记'
-                    : fmtDateTime(ride.startedAt!),
-              ),
-              _InfoRow(
-                label: '距离',
-                value: '${ride.km.toStringAsFixed(1)} km'
-                    '${ride.roundedKm == ride.km ? '' : '（按 ${ride.roundedKm} km 记）'}',
-              ),
-              if (ride.sport != null && ride.sport!.isNotEmpty)
-                _InfoRow(label: '类型', value: ride.sport!),
+              if (single != null) ...[
+                _InfoRow(label: '文件', value: single.fileName),
+                _InfoRow(label: '格式', value: single.formatLabel),
+                _InfoRow(
+                  label: '日期',
+                  value: single.startedAt == null
+                      ? '文件里没有时间，按今天记'
+                      : fmtDateTime(single.startedAt!),
+                ),
+                _InfoRow(label: '距离', value: '${single.km.toStringAsFixed(1)} km'),
+                if (single.sport != null && single.sport!.isNotEmpty)
+                  _InfoRow(label: '类型', value: single.sport!),
+              ] else ...[
+                _InfoRow(label: '文件', value: '${rides.length} 个'),
+                _InfoRow(
+                    label: '合计', value: '${totalKm.toStringAsFixed(1)} km'),
+                for (final ride in rides.take(4))
+                  _InfoRow(
+                    label: '',
+                    value: '· ${ride.fileName}（${ride.km.toStringAsFixed(1)} km）',
+                  ),
+                if (rides.length > 4)
+                  _InfoRow(label: '', value: '· 还有 ${rides.length - 4} 个文件…'),
+              ],
               const SizedBox(height: 14),
               DropdownButtonFormField<String>(
                 // 值一变就重建字段，避免 FormField 只在首帧读 initialValue
@@ -77,7 +90,7 @@ Future<Bike?> showImportRideDialog(
               const SizedBox(height: 10),
               Text(
                 '里程会加到「${selected.displayName}」并摊到它的保养项；'
-                '同一个文件重复导入会被跳过。',
+                '同一个文件重复导入会被跳过。导入错了可以在「骑行记录」里改或删。',
                 style: const TextStyle(
                     fontSize: AppTheme.fsMeta, color: AppTheme.textSecondary),
               ),
@@ -90,7 +103,7 @@ Future<Bike?> showImportRideDialog(
             ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, selected),
-              child: const Text('导入'),
+              child: Text(rides.length > 1 ? '导入 ${rides.length} 条' : '导入'),
             ),
           ],
         );

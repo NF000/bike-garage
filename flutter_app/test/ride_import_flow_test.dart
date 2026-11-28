@@ -136,4 +136,83 @@ void main() {
     expect(restored.sourceLabel, 'FIT 导入');
     expect(restored.toJson()['source'], 'fit:0011');
   });
+
+  group('删改记录后的里程一致性', () {
+    const secondBike = Bike(
+      id: 'import_bike_2',
+      brand: 'TREK',
+      model: 'Domane',
+      category: '公路车',
+      year: 2026,
+      price: 8000,
+      color: '#000000',
+      description: '',
+      specs: {},
+      odometerKm: 50,
+    );
+
+    test('删除一条导入的骑行：里程与保养项都回退', () async {
+      final container = await containerWithBike();
+      await container.read(appActionsProvider).importRide(bike, ride());
+      final entry = (await RideStore.load()).single;
+
+      await container.read(appActionsProvider).deleteRide(entry);
+
+      final bikes = await BikeStore.load();
+      expect(bikes.single.odometerKm, 100, reason: '回到导入前的里程');
+      expect(await RideStore.load(), isEmpty);
+      final items = await MaintenanceItemStore.loadForBike(bike.id);
+      expect(items.every((it) => it.km == 0), isTrue);
+    });
+
+    test('改里程：车辆与保养项同步按差额调整', () async {
+      final container = await containerWithBike();
+      await container.read(appActionsProvider).importRide(bike, ride());
+      final entry = (await RideStore.load()).single;
+
+      await container
+          .read(appActionsProvider)
+          .updateRide(entry, entry.copyWith(km: 30));
+
+      expect((await BikeStore.load()).single.odometerKm, 130);
+      final items = await MaintenanceItemStore.loadForBike(bike.id);
+      expect(items.every((it) => it.km == 30), isTrue);
+      expect((await RideStore.load()).single.km, 30);
+    });
+
+    test('换车：原车减、新车加', () async {
+      final container = await containerWithBike();
+      await container.read(appActionsProvider).saveBike(secondBike);
+      await container.read(appActionsProvider).importRide(bike, ride());
+      final entry = (await RideStore.load()).single;
+
+      await container.read(appActionsProvider).updateRide(
+            entry,
+            entry.copyWith(bikeId: secondBike.id),
+          );
+
+      final bikes = await BikeStore.load();
+      expect(bikes.firstWhere((b) => b.id == bike.id).odometerKm, 100);
+      expect(bikes.firstWhere((b) => b.id == secondBike.id).odometerKm, 73);
+      expect((await MaintenanceItemStore.loadForBike(bike.id))
+          .every((it) => it.km == 0), isTrue);
+      expect((await MaintenanceItemStore.loadForBike(secondBike.id))
+          .every((it) => it.km == 23), isTrue);
+    });
+
+    test('批量导入：逐条去重，只加一次里程', () async {
+      final container = await containerWithBike();
+      final outcome = await container.read(appActionsProvider).importRides(bike, [
+        ride(fingerprint: 'aaa'),
+        ride(fingerprint: 'bbb'),
+        ride(fingerprint: 'aaa'), // 同一文件重复
+      ]);
+
+      expect(outcome.imported, 2);
+      expect(outcome.duplicated, 1);
+      expect(outcome.km, 46);
+      expect(outcome.bike.odometerKm, 146);
+      expect((await RideStore.load()).length, 2);
+    });
+  });
 }

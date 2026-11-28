@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../ai_advice.dart';
 import '../async_ui.dart';
@@ -189,8 +190,17 @@ class StatsScreen extends ConsumerWidget {
           RideAdviceCard(summary: adviceSummary),
           const SizedBox(height: 16),
           // ---------- 最近骑行 ----------
-          const Text('最近骑行', style: AppTheme.sectionTitle),
-          const SizedBox(height: 12),
+          Row(
+            children: [
+              const Text('最近骑行', style: AppTheme.sectionTitle),
+              const Spacer(),
+              TextButton(
+                onPressed: () => context.push('/rides'),
+                child: const Text('查看全部'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
           if (recent.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 12),

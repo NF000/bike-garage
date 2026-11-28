@@ -410,6 +410,9 @@ class MaintenanceItemStore {
     await _save(addRideKmToItems(all, bikeId, km));
   }
 
+  /// 全量写回（供「删改骑行后回退里程」这类批量调整使用）。
+  static Future<void> saveAll(List<MaintenanceItem> items) => _save(items);
+
   static Future<void> upsert(MaintenanceItem item) async {
     final all = await load();
     final index = all.indexWhere((it) => it.id == item.id);

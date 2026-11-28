@@ -9,6 +9,7 @@ import 'lookup_config.dart';
 import 'maintenance.dart';
 import 'models.dart';
 import 'ride_actions.dart';
+import 'ride_edit.dart';
 import 'ride_import.dart';
 import 'ride_store.dart';
 import 'service_actions.dart';
@@ -157,6 +158,36 @@ class RideImportOutcome {
   });
 }
 
+/// 一次批量导入的结果。
+class RideBatchOutcome {
+  /// 导入后的车辆（含新增里程）。
+  final Bike bike;
+
+  /// 新导入的条数。
+  final int imported;
+
+  /// 因为「同一个文件已经导过」而跳过的条数。
+  final int duplicated;
+
+  /// 因为「不足 1 km」而跳过的条数。
+  final int invalid;
+
+  /// 实际写入的总公里数。
+  final int km;
+
+  const RideBatchOutcome({
+    required this.bike,
+    this.imported = 0,
+    this.duplicated = 0,
+    this.invalid = 0,
+    this.km = 0,
+  });
+
+  bool get duplicatedOnly => imported == 0 && duplicated > 0;
+
+  int get skipped => duplicated + invalid;
+}
+
 /// 写操作收口。每个方法内部完成「落盘 + 必要副作用 + bump」，
 /// 调用方不需要知道版本号机制，也不会漏 bump。
 class AppActions {
@@ -248,22 +279,113 @@ class AppActions {
   /// 去重：同一份文件（内容指纹相同）只导一次，避免重复点导致里程翻倍。
   /// 里程按 App 的整数公里口径取整；日期用文件里的开始时间。
   Future<RideImportOutcome> importRide(Bike bike, ImportedRide ride) async {
-    final existing = await RideStore.load();
-    if (RideStore.hasImportedSource(existing, ride.sourceKey)) {
+    final batch = await importRides(bike, [ride]);
+    if (batch.duplicatedOnly) {
       return RideImportOutcome(duplicated: true, bike: bike);
     }
-    final km = ride.roundedKm;
-    if (km <= 0) {
-      throw const RideImportException('这次骑行不到 1 km，未导入');
-    }
-    final updated = await recordRide(
-      bike,
-      km,
-      at: ride.startedAt,
-      source: ride.sourceKey,
+    return RideImportOutcome(
+      bike: batch.bike,
+      km: batch.km,
+      duplicated: false,
     );
+  }
+
+  /// 批量导入（多选文件）。逐条去重、逐条加里程，最后只刷一次组件。
+  Future<RideBatchOutcome> importRides(
+    Bike bike,
+    List<ImportedRide> rides,
+  ) async {
+    var current = bike;
+    final existing = await RideStore.load();
+    final known = existing
+        .map((e) => e.source)
+        .where((s) => s.isNotEmpty)
+        .toSet();
+    var imported = 0;
+    var duplicated = 0;
+    var invalid = 0;
+    var km = 0;
+    for (final ride in rides) {
+      if (known.contains(ride.sourceKey)) {
+        duplicated++;
+        continue;
+      }
+      final rounded = ride.roundedKm;
+      if (rounded <= 0) {
+        invalid++;
+        continue;
+      }
+      current = await recordRide(
+        current,
+        rounded,
+        at: ride.startedAt,
+        source: ride.sourceKey,
+        refreshWidget: false,
+      );
+      known.add(ride.sourceKey);
+      imported++;
+      km += rounded;
+    }
+    if (imported > 0) {
+      await _refreshWidgetIfBound(current.id, [current]);
+      _bumpGarage();
+    }
+    return RideBatchOutcome(
+      bike: current,
+      imported: imported,
+      duplicated: duplicated,
+      invalid: invalid,
+      km: km,
+    );
+  }
+
+  /// 删除一条骑行：把它的里程从车辆总里程与保养项「已跑公里」里减回去。
+  Future<void> deleteRide(RideEntry entry) async {
+    final bikes = await BikeStore.load();
+    final items = await MaintenanceItemStore.load();
+    final result = applyRideChange(bikes: bikes, items: items, oldEntry: entry);
+    await RideStore.remove(entry.key);
+    await BikeStore.save(result.bikes);
+    await MaintenanceItemStore.saveAll(result.items);
+    await _refreshWidgetIfBound(entry.bikeId, result.bikes);
     _bumpGarage();
-    return RideImportOutcome(bike: updated, km: km, duplicated: false);
+  }
+
+  /// 修改一条骑行（车辆 / 里程 / 日期 / 花费 / 备注）。
+  /// 里程差额与换车都会同步回退到车辆与保养项，不会出现「日志改了、总里程没改」。
+  Future<void> updateRide(RideEntry oldEntry, RideEntry updated) async {
+    final bikes = await BikeStore.load();
+    final items = await MaintenanceItemStore.load();
+    final result = applyRideChange(
+      bikes: bikes,
+      items: items,
+      oldEntry: oldEntry,
+      newEntry: updated,
+    );
+    await RideStore.update(updated);
+    await BikeStore.save(result.bikes);
+    await MaintenanceItemStore.saveAll(result.items);
+    await _refreshWidgetIfBound(oldEntry.bikeId, result.bikes);
+    if (updated.bikeId != oldEntry.bikeId) {
+      await _refreshWidgetIfBound(updated.bikeId, result.bikes);
+    }
+    _bumpGarage();
+  }
+
+  /// 组件绑定的车里程变了就重推一次组件（避免桌面显示旧里程）。
+  Future<void> _refreshWidgetIfBound(String bikeId, List<Bike> bikes) async {
+    if (bikeId.isEmpty) return;
+    if (await getWidgetBikeId() != bikeId) return;
+    for (final bike in bikes) {
+      if (bike.id == bikeId) {
+        try {
+          await updateBikeWidget(bike);
+        } catch (_) {
+          // 组件刷新失败不影响数据一致性
+        }
+        return;
+      }
+    }
   }
 
   /// 保存/清除停车位置。若这辆车正显示在桌面组件上，同步刷新组件。

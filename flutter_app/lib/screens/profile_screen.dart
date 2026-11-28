@@ -6,7 +6,6 @@ import '../async_ui.dart';
 import '../backup.dart';
 import '../backup_io.dart';
 import '../bike_placeholder.dart';
-import '../fmt.dart';
 import '../maintenance.dart';
 import '../models.dart';
 import '../notification_service.dart';
@@ -134,10 +133,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     }
   }
 
-  /// 导入骑行记录（GPX / TCX / FIT）。
+  /// 导入骑行记录（GPX / TCX / FIT，可多选）。
   ///
-  /// 全本地：选文件 → 解析 → 确认车辆 → 写里程 + 骑行日志 + 保养摊销 + 刷组件。
-  /// 不申请定位权限、不联网，也不依赖码表账号。
+  /// 全本地：选文件 → 解析（逐个，失败不中断整批）→ 确认车辆 → 批量写里程 +
+  /// 骑行日志 + 保养摊销 + 刷一次组件。不申请定位权限、不联网。
   Future<void> _importRide() async {
     final bikes = ref.read(bikesProvider).value ?? const <Bike>[];
     if (bikes.isEmpty) {
@@ -147,28 +146,47 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       return;
     }
     try {
-      final ride = await pickAndParseRideFile();
-      if (ride == null || !mounted) return;
+      final picked = await pickAndParseRideFiles();
+      if (picked == null || !mounted) return;
+      if (picked.rides.isEmpty) {
+        final reason = picked.failures.isEmpty
+            ? '没有解析出可导入的骑行'
+            : picked.failures.first;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('导入失败：$reason')),
+        );
+        return;
+      }
       final bike = await showImportRideDialog(
         context,
-        ride: ride,
+        rides: picked.rides,
         bikes: bikes,
         // 默认记到桌面组件绑定的那辆车，符合「我骑的就是这辆」的直觉
         preferredBikeId: ref.read(widgetBikeIdProvider).value,
       );
       if (bike == null || !mounted) return;
 
-      final outcome = await ref.read(appActionsProvider).importRide(bike, ride);
+      final outcome =
+          await ref.read(appActionsProvider).importRides(bike, picked.rides);
       if (!mounted) return;
-      final date = ride.startedAt == null ? '' : '（${fmtDay(ride.startedAt!)}）';
+
+      final parts = <String>[];
+      if (outcome.imported > 0) {
+        parts.add('已导入 ${outcome.imported} 条 · '
+            '合计 ${AppTheme.formatKm(outcome.km)} km');
+        parts.add('${bike.displayName} 累计 '
+            '${AppTheme.formatKm(outcome.bike.odometerKm)} km');
+      } else {
+        parts.add(outcome.duplicated > 0 ? '这个文件之前导入过，已跳过' : '没有可导入的记录');
+      }
+      if (outcome.skipped > 0 && outcome.imported > 0) {
+        parts.add('跳过 ${outcome.skipped} 个');
+      }
+      if (picked.failures.isNotEmpty) {
+        parts.add('${picked.failures.length} 个无法解析');
+      }
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(outcome.duplicated
-              ? '这个文件之前导入过，已跳过：${ride.fileName}'
-              : '已导入 ${AppTheme.formatKm(outcome.km)} km$date'
-                  ' → ${outcome.bike.displayName} 累计 '
-                  '${AppTheme.formatKm(outcome.bike.odometerKm)} km'),
-        ),
+        SnackBar(content: Text(parts.join('，'))),
       );
     } on RideImportException catch (e) {
       if (mounted) {
@@ -285,6 +303,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   onExport: _exportBackup,
                   onImport: _importBackup,
                   onImportRide: _importRide,
+                  onRides: () => context.push('/rides'),
                 ),
                 // 通知权限改为「用户主动开启」：冷启动弹授权框没人看得懂，
                 // 拒一次之后系统就不再给机会。这里只在没授权时给一条可点的提示。
@@ -359,6 +378,7 @@ class _MineHeader extends StatelessWidget {
   final VoidCallback onExport;
   final VoidCallback onImport;
   final VoidCallback onImportRide;
+  final VoidCallback onRides;
 
   const _MineHeader({
     required this.bikeCount,
@@ -371,6 +391,7 @@ class _MineHeader extends StatelessWidget {
     required this.onExport,
     required this.onImport,
     required this.onImportRide,
+    required this.onRides,
   });
 
   @override
@@ -456,6 +477,12 @@ class _MineHeader extends StatelessWidget {
           title: '导入骑行记录',
           subtitle: 'GPX / TCX / FIT 文件，本地解析不计流量',
           onTap: onImportRide,
+        ),
+        _MineTile(
+          icon: Icons.history,
+          title: '骑行记录',
+          subtitle: '查看 / 修改 / 删除每一次骑行',
+          onTap: onRides,
         ),
         _MineTile(
           icon: Icons.privacy_tip_outlined,

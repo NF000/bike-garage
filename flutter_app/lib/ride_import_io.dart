@@ -8,20 +8,42 @@ import 'package:file_picker/file_picker.dart';
 
 import 'ride_import.dart';
 
-/// 让用户从系统文件选择器挑一个 GPX / TCX / FIT 文件并解析。
+/// 一次多选的结果：成功解析的骑行 + 无法解析的文件说明。
+class RidePickResult {
+  final List<ImportedRide> rides;
+
+  /// 每条格式形如「xxx.fit：FIT 里没有找到距离数据」，可直接展示。
+  final List<String> failures;
+
+  const RidePickResult({required this.rides, this.failures = const []});
+}
+
+/// 让用户从系统文件选择器挑一个或多个 GPX / TCX / FIT 文件并解析。
 ///
-/// 返回 null 表示用户取消；解析失败抛 [RideImportException]（文案可直接展示）。
-/// 不做扩展名过滤：有的系统文件选择器对自定义扩展名支持很差，
+/// 返回 null 表示用户取消；单个文件解析失败不会中断整批，
+/// 失败原因收集在 [RidePickResult.failures] 里。
+/// 不做扩展名过滤：有的系统选择器对自定义扩展名支持很差，
 /// 格式判定统一交给 [parseRideFile]（扩展名 + 内容嗅探）。
-Future<ImportedRide?> pickAndParseRideFile() async {
+Future<RidePickResult?> pickAndParseRideFiles() async {
   final files = await FilePicker.pickFiles(type: FileType.any);
   if (files.isEmpty) return null;
-  final file = files.first;
 
-  final size = await file.length();
-  if (size != null && size > kMaxRideFileBytes) {
-    throw const RideImportException('文件超过 32 MB，暂不支持导入');
+  final rides = <ImportedRide>[];
+  final failures = <String>[];
+  for (final file in files) {
+    try {
+      final size = await file.length();
+      if (size != null && size > kMaxRideFileBytes) {
+        failures.add('${file.name}：超过 32 MB');
+        continue;
+      }
+      final bytes = await file.readAsBytes();
+      rides.add(parseRideFile(fileName: file.name, bytes: bytes));
+    } on RideImportException catch (e) {
+      failures.add('${file.name}：${e.message}');
+    } catch (_) {
+      failures.add('${file.name}：读取失败，文件可能已被移动');
+    }
   }
-  final bytes = await file.readAsBytes();
-  return parseRideFile(fileName: file.name, bytes: bytes);
+  return RidePickResult(rides: rides, failures: failures);
 }

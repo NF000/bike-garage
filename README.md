@@ -17,7 +17,7 @@
 |---|---|
 | 首页 | 车库总里程 / 待保养数 / 本月花费三数概览；展示用户自己的车辆；空态引导添加 |
 | 添加 / 编辑 | 相册上传图片；本地车型库（仅 VOOK ONE）预填；**联网查参数自动填充**；品牌、型号、类别、年份、价格、主色、描述、常驻位置、已行驶里程；配置参数动态增删键值对 |
-| 我的 | 车库列表、编辑、删除、设为桌面组件、**记骑行（里程 + 花费）**、**导入骑行记录（GPX / TCX / FIT）**、联网查询设置入口、**一键导出 / 导入备份** |
+| 我的 | 车库列表、编辑、删除、设为桌面组件、**记骑行（里程 + 花费）**、**导入骑行记录（GPX / TCX / FIT，可多选）**、**骑行记录管理（列表 / 筛选 / 改 / 删）**、联网查询设置入口、**一键导出 / 导入备份** |
 | 车辆详情 | **记一次骑行（+N km / 花费）**、**部件保养项（里程 + 天数双阈值，谁先到算谁）**、**保养/换件历史时间线（日期、里程快照、花费、备注）**、**每公里成本**、**到期日期预测（近 3 个月真实月均外推）**、停车位置记录、AI 核对提示、设为组件 |
 | 车库统计 | 车辆总数 / 总价值 / 均价；累计骑行 / 本月骑行 / 次数；**逐车每公里成本（含保养花费）**；最近骑行记录；fl_chart 里程趋势；类别分布；价格 TOP3 |
 | 桌面组件 | 4×2 详细版与 2×2 精简版两个独立尺寸；浅蓝卡 + 大里程 + 一道亮蓝进度 + 银灰白车黑轮（透明底，与 App 同款）+ **快捷圆钮直达记账/保养**；点击组件深链跳回详情页 |
@@ -98,6 +98,19 @@
 - **同一文件只导一次**：按文件内容指纹去重，重复点「导入」不会把里程翻倍；
   统计页「最近骑行」里会标出来源（如「GPX 导入」）。
 - 距离超过 1000 km 或算出 0 km 的文件会被拒绝（基本可判定解析错了 / 不是骑行文件）。
+- **支持一次多选多个文件**：逐个解析，坏文件只跳过它自己，好的照常导入；
+  弹窗里显示文件数 / 合计里程，一次确认记到同一辆车。
+
+### 骑行记录管理（列表 / 修改 / 删除）
+
+「我的车库 → 骑行记录」（统计页「最近骑行 → 查看全部」也进同一个页面）：
+
+- 全部记录按时间倒序，顶部可按**车辆**与**来源**（手动 / 导入）筛选，显示当前条数与合计里程。
+- 点任意一条可改：车辆、里程、日期、花费、备注；改完**车辆总里程与这辆车每个保养项的
+  「已跑公里」会按差额同步调整**（换车就原车减、新车加），不会出现「日志改了、总里程没改」。
+- 右侧垃圾桶删除：删除前弹窗明确写出「会回退 N km」，删除后同样回退车辆与保养项。
+- 所有回退下限为 0——手动改过总里程的用户不会被减成负数。
+- 日志上限 5000 条（约够 10 年每天一条），批量导入不会再把旧记录顶掉。
 
 ### 真机截图
 
@@ -202,7 +215,8 @@ bicycle/
 │   │   ├── cost.dart           # 每公里成本 + 到期日期预测（纯函数可单测）
 │   │   ├── ride_actions.dart   # 「记一次骑行」共用交互 + 组件刷新
 │   │   ├── ride_import.dart    # GPX / TCX / FIT 解析 + 文件指纹（纯 Dart，可单测）
-│   │   ├── ride_import_io.dart # 导入 IO：系统文件选择器 + 读字节
+│   │   ├── ride_import_io.dart # 导入 IO：系统文件选择器（多选）+ 读字节
+│   │   ├── ride_edit.dart      # 删/改一条骑行时对里程与保养项的折算（纯函数，可单测）
 │   │   ├── backup.dart         # 备份纯逻辑：打包/解包/版本校验/合并计划（可单测）
 │   │   ├── backup_io.dart      # 备份 IO：读写 zip、系统分享、文件选择器、导入落盘
 │   │   ├── widget_helper.dart  # 离屏渲染车图 + 推送数据到两个 Provider
@@ -210,7 +224,7 @@ bicycle/
 │   │   ├── notification_service.dart / notification_content.dart  # 每日到期检查与通知（纯逻辑 + IO 分层）
 │   │   ├── showcase.dart       # 视觉样板，独立入口 `flutter run -t lib/showcase.dart`，不进 App
 │   │   ├── widgets/            # spec_row（配置参数行）/ ride_advice_card（骑行建议）/ import_ride_dialog（导入确认）
-│   │   └── screens/            # home / profile / detail / add_bike / stats / lookup_settings / privacy
+│   │   └── screens/            # home / profile / detail / add_bike / stats / rides / lookup_settings / privacy
 │   ├── test/
 │   │   ├── core_test.dart      # 模型、搜索、里程碑、进度语义、解析容错、保养、骑行统计
 │   │   ├── backup_test.dart    # 备份纯逻辑 17 条
@@ -286,7 +300,7 @@ Web 模式会自动跳过通知 / WorkManager / 桌面组件 / 原生图片文�
 
 | 项 | 当前值 |
 |---|---|
-| 当前版本 | `0.6.0+8`（versionName 0.6.0 / versionCode 8，定义在 `flutter_app/pubspec.yaml`） |
+| 当前版本 | `0.7.0+9`（versionName 0.7.0 / versionCode 9，定义在 `flutter_app/pubspec.yaml`） |
 | applicationId / namespace | `com.feige.bikegarage` |
 | release 签名 | 独立 keystore（`android/keystore/bike-release.jks`），口令在 `android/key.properties` |
 | R8 | 已开启 `isMinifyEnabled` + `isShrinkResources`；`proguard-rules.pro` 保留 WorkManager / Room / home_widget / Flutter 反射类 |
@@ -327,4 +341,5 @@ Web 模式会自动跳过通知 / WorkManager / 桌面组件 / 原生图片文�
 7. **iOS WidgetKit**：复用 `HomeWidget.saveWidgetData` 的同一份数据。
 
 > 2026-11-28 已落地：保养/换件历史、每公里成本、到期日期预测（0.5.0）；
-> 导入骑行记录 GPX / TCX / FIT（0.6.0）。
+> 导入骑行记录 GPX / TCX / FIT（0.6.0）；骑行记录管理（列表 / 改 / 删，0.7.0）。
+> 下一步按竞品分析：**部件级档案**（每零件独立寿命、换装 / 退役、跨车复用）。
