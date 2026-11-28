@@ -1,79 +1,80 @@
 import 'package:flutter/material.dart';
+import 'package:fl_chart/fl_chart.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../ai_advice.dart';
+import '../async_ui.dart';
 import '../bike_placeholder.dart';
+import '../cost.dart';
 import '../fmt.dart';
 import '../models.dart';
+import '../providers.dart';
 import '../ride_store.dart';
+import '../service_log.dart';
 import '../theme.dart';
+import '../widgets/ride_advice_card.dart';
 
-/// 车库统计页：车辆总览 / 骑行统计 / 类别分布 / 价格榜 / 最近骑行。
-/// 纯 Flutter 绘制，不依赖图表库。
-class StatsScreen extends StatefulWidget {
-  final List<Bike> bikes;
+/// 车库统计页（路由：`/stats`）：车辆总览 / 骑行统计 / 类别分布 / 价格榜 / 最近骑行。
+/// 数据来自 bikesProvider + ridesProvider，不再由调用方传列表、也不自己读 store。
+class StatsScreen extends ConsumerWidget {
+  const StatsScreen({super.key});
 
-  const StatsScreen({required this.bikes, super.key});
-
-  @override
-  State<StatsScreen> createState() => _StatsScreenState();
-}
-
-class _StatsScreenState extends State<StatsScreen> {
-  List<RideEntry> _rides = [];
-  Map<String, int>? _categoryCountCache;
-  List<Bike>? _topPriceCache;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    final rides = await RideStore.load();
-    if (mounted) setState(() => _rides = rides);
-  }
-
-  Map<String, int> get _categoryCount {
-    if (_categoryCountCache != null) return _categoryCountCache!;
+  Map<String, int> _categoryCount(List<Bike> bikes) {
     final map = <String, int>{};
-    for (final b in widget.bikes) {
+    for (final b in bikes) {
       map[b.category] = (map[b.category] ?? 0) + 1;
     }
     final entries = map.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
-    final result = Map.fromEntries(entries);
-    _categoryCountCache = result;
-    return result;
+    return Map.fromEntries(entries);
   }
 
-  List<Bike> get _topPrice {
-    if (_topPriceCache != null) return _topPriceCache!;
-    final sorted = [...widget.bikes]
-      ..sort((a, b) => b.price.compareTo(a.price));
-    final result = sorted.take(3).toList();
-    _topPriceCache = result;
-    return result;
+  List<Bike> _topPrice(List<Bike> bikes) {
+    final sorted = [...bikes]..sort((a, b) => b.price.compareTo(a.price));
+    return sorted.take(3).toList();
   }
 
-  String _nameFor(String id) {
-    for (final b in widget.bikes) {
+  String _nameFor(List<Bike> bikes, String id) {
+    for (final b in bikes) {
       if (b.id == id) return b.displayName;
     }
     return '已移除的车辆';
   }
 
   @override
-  Widget build(BuildContext context) {
-    final bikes = widget.bikes;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bikesAsync = ref.watch(bikesProvider);
+    final ridesAsync = ref.watch(ridesProvider);
+    final servicesAsync = ref.watch(serviceLogProvider);
+    // 首屏等齐数据；写操作触发的重算保留旧值，不再整页刷成菊花。
+    if (firstLoadPending([bikesAsync, ridesAsync, servicesAsync])) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    final bikes = bikesAsync.value ?? const <Bike>[];
+    final rides = ridesAsync.value ?? const <RideEntry>[];
+    final services = servicesAsync.value ?? const <ServiceRecord>[];
+    final categoryCount = _categoryCount(bikes);
+    final topPrice = _topPrice(bikes);
     final totalValue = bikes.fold<int>(0, (sum, b) => sum + b.price);
     final avg = bikes.isEmpty ? 0 : totalValue ~/ bikes.length;
-    final maxCategory = _categoryCount.values.isEmpty
+    final maxCategory = categoryCount.values.isEmpty
         ? 0
-        : _categoryCount.values.reduce((a, b) => a > b ? a : b);
+        : categoryCount.values.reduce((a, b) => a > b ? a : b);
     // 口径：只统计当前车库里的车。删车后骑行日志还在，但不该继续计入累计里程。
     final garageRides =
-        RideStore.forBikes(_rides, bikes.map((b) => b.id).toSet());
+        RideStore.forBikes(rides, bikes.map((b) => b.id).toSet());
     final recent = RideStore.recent(garageRides, limit: 6);
+    final adviceSummary = RideSummary(
+      totalKm: RideStore.totalKm(garageRides),
+      monthKm: RideStore.monthKm(garageRides, DateTime.now()),
+      rideCount: RideStore.rideCount(garageRides),
+      perBike: bikes
+          .map((b) => (
+                name: b.displayName,
+                km: RideStore.totalKm(garageRides, b.id),
+              ))
+          .toList(),
+    );
 
     return Scaffold(
       appBar: AppBar(title: const Text('车库统计')),
@@ -85,14 +86,11 @@ class _StatsScreenState extends State<StatsScreen> {
           const SizedBox(height: 12),
           Row(
             children: [
-              StatTile(label: '车辆总数', value: '${bikes.length}', unit: '辆',
-                  icon: Icons.directions_bike_outlined),
-              const SizedBox(width: 10),
-              StatTile(label: '车库总价值', value: _fmtYuan(totalValue), unit: '¥',
-                  icon: Icons.account_balance_wallet_outlined),
-              const SizedBox(width: 10),
-              StatTile(label: '平均价格', value: _fmtYuan(avg), unit: '¥',
-                  icon: Icons.trending_up_outlined),
+              StatTile(label: '车辆总数', value: '${bikes.length}', unit: '辆'),
+              const SizedBox(width: 8),
+              StatTile(label: '车库总价值', value: '¥${_fmtYuan(totalValue)}'),
+              const SizedBox(width: 8),
+              StatTile(label: '平均价格', value: '¥${_fmtYuan(avg)}'),
             ],
           ),
           const SizedBox(height: 12),
@@ -100,19 +98,80 @@ class _StatsScreenState extends State<StatsScreen> {
           Row(
             children: [
               StatTile(label: '累计骑行',
-                  value: '${RideStore.totalKm(garageRides)}', unit: 'km',
-                  icon: Icons.directions_bike_outlined),
-              const SizedBox(width: 10),
+                  value: '${RideStore.totalKm(garageRides)}', unit: 'km'),
+              const SizedBox(width: 8),
               StatTile(label: '本月骑行',
                   value: '${RideStore.monthKm(garageRides, DateTime.now())}',
-                  unit: 'km',
-                  icon: Icons.calendar_month_outlined),
-              const SizedBox(width: 10),
+                  unit: 'km'),
+              const SizedBox(width: 8),
               StatTile(label: '骑行次数',
-                  value: '${RideStore.rideCount(garageRides)}', unit: '次',
-                  icon: Icons.format_list_numbered_outlined),
+                  value: '${RideStore.rideCount(garageRides)}', unit: '次'),
             ],
           ),
+          const SizedBox(height: 12),
+          // ---------- 每公里成本（含保养花费） ----------
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('每公里成本',
+                    style: TextStyle(
+                        fontSize: AppTheme.fsMeta,
+                        color: AppTheme.textSecondary)),
+                const SizedBox(height: 8),
+                ...bikes.map((b) {
+                  final breakdown = costBreakdown(
+                    bike: b,
+                    rides: rides,
+                    services: services,
+                  );
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(b.displayName,
+                              style: const TextStyle(
+                                  fontSize: AppTheme.fsMeta,
+                                  color: AppTheme.textPrimary)),
+                        ),
+                        Text(
+                          formatCostPerKm(costPerKm(breakdown)),
+                          style: AppTheme.figure(
+                              size: AppTheme.fsBody, color: AppTheme.primary),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '骑 ${breakdown.totalKm} km · 养 ¥${breakdown.serviceYuan.toStringAsFixed(0)}',
+                          style: const TextStyle(
+                              fontSize: AppTheme.fsMeta,
+                              color: AppTheme.textHint),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+                if (bikes.isEmpty)
+                  const Text('车库还没有车',
+                      style: TextStyle(
+                          fontSize: AppTheme.fsMeta,
+                          color: AppTheme.textHint)),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          // ---------- 近 6 个月里程趋势 ----------
+          const Text('里程趋势', style: AppTheme.sectionTitle),
+          const SizedBox(height: 12),
+          _MonthlyTrendChart(months: RideStore.monthlyKm(
+            rides,
+            DateTime.now(),
+            months: 6,
+            bikeIds: bikes.map((b) => b.id).toSet(),
+          )),
+          const SizedBox(height: 16),
+          // ---------- 骑行建议（AI / 本地兜底） ----------
+          RideAdviceCard(summary: adviceSummary),
           const SizedBox(height: 16),
           // ---------- 最近骑行 ----------
           const Text('最近骑行', style: AppTheme.sectionTitle),
@@ -120,8 +179,10 @@ class _StatsScreenState extends State<StatsScreen> {
           if (recent.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 12),
-              child: Text('还没有骑行记录，去车辆详情点「记一次骑行」',
-                  style: TextStyle(fontSize: 13, color: AppTheme.textSecondary)),
+              child: Text('还没有骑行记录',
+                  style: TextStyle(
+                      fontSize: AppTheme.fsMeta,
+                      color: AppTheme.textSecondary)),
             )
           else
             AppCard(
@@ -132,16 +193,14 @@ class _StatsScreenState extends State<StatsScreen> {
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.route_outlined,
                       size: 20, color: AppTheme.primary),
-                  title: Text(_nameFor(e.bikeId),
-                      style: const TextStyle(fontSize: 13)),
+                  title: Text(_nameFor(bikes, e.bikeId),
+                      style: const TextStyle(fontSize: AppTheme.fsMeta)),
                   subtitle: Text(fmtTime(e.millis),
                       style: const TextStyle(
-                          fontSize: 12, color: AppTheme.textSecondary)),
+                          fontSize: AppTheme.fsMeta, color: AppTheme.textSecondary)),
                   trailing: Text('+${e.km} km',
-                      style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.primary)),
+                      style: AppTheme.figure(
+                          size: AppTheme.fsBody, color: AppTheme.primary)),
                 )).toList(),
               ),
             ),
@@ -149,17 +208,19 @@ class _StatsScreenState extends State<StatsScreen> {
           // ---------- 类别分布 ----------
           const Text('类别分布', style: AppTheme.sectionTitle),
           const SizedBox(height: 12),
-          if (_categoryCount.isEmpty)
+          if (categoryCount.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 12),
-              child: Text('车库还是空的，先去添加车辆吧',
-                  style: TextStyle(fontSize: 13, color: AppTheme.textSecondary)),
+              child: Text('车库还没有车',
+                  style: TextStyle(
+                      fontSize: AppTheme.fsMeta,
+                      color: AppTheme.textSecondary)),
             )
           else
             AppCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: _categoryCount.entries.map((e) {
+                children: categoryCount.entries.map((e) {
                   final ratio =
                       maxCategory == 0 ? 0.0 : e.value / maxCategory;
                   return Padding(
@@ -170,7 +231,7 @@ class _StatsScreenState extends State<StatsScreen> {
                             width: 96,
                             child: Text(e.key,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 13))),
+                                style: const TextStyle(fontSize: AppTheme.fsMeta))),
                         Expanded(
                           child: ClipRRect(
                             borderRadius:
@@ -194,7 +255,7 @@ class _StatsScreenState extends State<StatsScreen> {
                         const SizedBox(width: 10),
                         Text('${e.value} 辆',
                             style: const TextStyle(
-                                fontSize: 13, color: AppTheme.textSecondary)),
+                                fontSize: AppTheme.fsMeta, color: AppTheme.textSecondary)),
                       ],
                     ),
                   );
@@ -208,7 +269,7 @@ class _StatsScreenState extends State<StatsScreen> {
           AppCard(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
             child: Column(
-              children: _topPrice.asMap().entries.map((e) {
+              children: topPrice.asMap().entries.map((e) {
                 return ListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
@@ -217,17 +278,14 @@ class _StatsScreenState extends State<StatsScreen> {
                     backgroundColor: AppTheme.primaryLight,
                     child: Text('${e.key + 1}',
                         style: const TextStyle(
-                            fontSize: 12, color: AppTheme.primary)),
+                            fontSize: AppTheme.fsMeta, color: AppTheme.primary)),
                   ),
                   title: Text(e.value.displayName,
                       style: const TextStyle(
-                          fontSize: 14, color: AppTheme.textPrimary)),
+                          fontSize: AppTheme.fsBody, color: AppTheme.textPrimary)),
                   trailing: Text(
                     '¥${_fmtYuan(e.value.price)}',
-                    style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
-                        color: AppTheme.primary),
+                    style: AppTheme.figure(size: AppTheme.fsTitle),
                   ),
                 );
               }).toList(),
@@ -253,13 +311,13 @@ class _StatsScreenState extends State<StatsScreen> {
                 ),
                 title: Text(b.displayName,
                     style: const TextStyle(
-                        fontSize: 14, color: AppTheme.textPrimary)),
+                        fontSize: AppTheme.fsBody, color: AppTheme.textPrimary)),
                 subtitle: Text('${b.category} · ${b.odometerKm} km',
                     style: const TextStyle(
-                        fontSize: 12, color: AppTheme.textSecondary)),
+                        fontSize: AppTheme.fsMeta, color: AppTheme.textSecondary)),
                 trailing: Text('¥${_fmtYuan(b.price)}',
                     style: const TextStyle(
-                        fontSize: 13, color: AppTheme.textSecondary)),
+                        fontSize: AppTheme.fsMeta, color: AppTheme.textSecondary)),
               )).toList(),
             ),
           ),
@@ -277,5 +335,106 @@ class _StatsScreenState extends State<StatsScreen> {
           : '${w.toStringAsFixed(1)} 万';
     }
     return '$v';
+  }
+}
+
+/// 近 N 个月里程柱状图（fl_chart）。
+/// 只画图、不算数——数据由 RideStore.monthlyKm 纯函数算好传入，保持分层。
+class _MonthlyTrendChart extends StatelessWidget {
+  final List<({DateTime month, int km})> months;
+
+  const _MonthlyTrendChart({required this.months});
+
+  @override
+  Widget build(BuildContext context) {
+    final hasData = months.any((m) => m.km > 0);
+    if (!hasData) {
+      return AppCard(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 20),
+          child: Center(
+            child: Text('还没有骑行记录，记一次就能看到趋势',
+                style: const TextStyle(
+                    fontSize: AppTheme.fsMeta, color: AppTheme.textSecondary)),
+          ),
+        ),
+      );
+    }
+
+    final maxKm = months.map((m) => m.km).reduce((a, b) => a > b ? a : b);
+    final groups = months.asMap().entries.map((entry) {
+      final i = entry.key;
+      final m = entry.value;
+      final isLast = i == months.length - 1;
+      return BarChartGroupData(
+        x: i,
+        barRods: [
+          BarChartRodData(
+            toY: m.km.toDouble(),
+            color: isLast ? AppTheme.primary : AppTheme.primary.withValues(alpha: 0.38),
+            width: 18,
+            borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(AppTheme.rControl)),
+          ),
+        ],
+      );
+    }).toList();
+
+    return AppCard(
+      child: SizedBox(
+        height: 180,
+        child: BarChart(
+          BarChartData(
+            maxY: maxKm * 1.15,
+            minY: 0,
+            alignment: BarChartAlignment.spaceAround,
+            barTouchData: BarTouchData(
+              enabled: true,
+              touchTooltipData: BarTouchTooltipData(
+                getTooltipItem: (group, groupIndex, rod, rodIndex) {
+                  final m = months[group.x];
+                  return BarTooltipItem(
+                    '${m.month.month}月 · ${m.km} km',
+                    const TextStyle(
+                        color: AppTheme.surface, fontSize: AppTheme.fsMeta),
+                  );
+                },
+              ),
+            ),
+            titlesData: FlTitlesData(
+              topTitles: const AxisTitles(
+                  sideTitles: SideTitles(showTitles: false)),
+              rightTitles: const AxisTitles(
+                  sideTitles: SideTitles(showTitles: false)),
+              leftTitles: const AxisTitles(
+                  sideTitles: SideTitles(showTitles: false)),
+              bottomTitles: AxisTitles(
+                sideTitles: SideTitles(
+                  showTitles: true,
+                  reservedSize: 28,
+                  getTitlesWidget: (value, meta) {
+                    final i = value.round();
+                    if (i < 0 || i >= months.length) {
+                      return const SizedBox.shrink();
+                    }
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text('${months[i].month.month}月',
+                          style: const TextStyle(
+                              fontSize: 11, color: AppTheme.textHint)),
+                    );
+                  },
+                ),
+              ),
+            ),
+            gridData: const FlGridData(show: false),
+            borderData: FlBorderData(show: false),
+            barGroups: groups,
+          ),
+          duration: AppTheme.motionSlow,
+          curve: AppTheme.motionCurve,
+        ),
+      ),
+    );
   }
 }

@@ -10,8 +10,8 @@ import es.antonborri.home_widget.HomeWidgetLaunchIntent
 import es.antonborri.home_widget.HomeWidgetProvider
 
 /**
- * 标准版 4x2 桌面小组件：左列 型号钉顶 / 里程 + 进度条居中 / 类别标签压底，
- * 右列 常驻位置 + 车辆图（带落地投影）。
+ * 标准版 4x2 桌面小组件（方案 C 浅色玻璃）：浅蓝白卡 + 深蓝灰车身 + 品牌蓝进度，
+ * 车名 + 大里程 + 进度 + 状态行 + 车辆图 + 底部三个圆形快捷按钮。
  * [BikeWidgetReceiverSmall] 为紧凑版 2x2，共用本类渲染逻辑。
  *
  * 读取 Flutter 通过 HomeWidget.saveWidgetData 写入的数据，
@@ -44,41 +44,82 @@ open class BikeWidgetReceiver : HomeWidgetProvider() {
                     if (location.isNullOrEmpty()) "未设置位置" else location)
 
                 // 已行驶里程：只显示数字（单位 / 文案由布局里的静态文字承担）。
-                // 进度条目标由 Flutter 侧的 odo_goal.dart 单点计算后通过
-                // bike_odo_goal 推送（规则：严格大于当前里程的下一个整千公里），
-                // 这里只负责把数值画到 ProgressBar，不重复实现公式，避免两端漂移。
-                // 兼容旧数据：老版本没写过 bike_odo_goal 时回退到 1000。
+                // 进度条的目标与百分比都由 Flutter 侧 odo_goal.dart 的 odoProgress()
+                // 单点算好后通过 bike_odo_goal / bike_odo_progress 推送
+                // （规则：严格大于当前里程的下一个整千为目标，进度是本周期完成度），
+                // 这里只负责把百分比画到 ProgressBar，不重复实现公式，避免两端漂移。
+                // 兼容旧数据：老版本只写过 bike_odo_goal，没有 progress 时按旧口径回退。
                 val odoKm = (widgetData.getString("bike_odo_km", null)?.toIntOrNull() ?: 0)
                     .coerceAtLeast(0)
                 setTextViewText(R.id.bike_odo, "$odoKm")
                 val goal = (widgetData.getString("bike_odo_goal", null)?.toIntOrNull() ?: 1000)
                     .coerceAtLeast(1)
-                setProgressBar(R.id.bike_progress, goal, odoKm.coerceAtMost(goal), false)
-
-                // 车辆图片
-                val imagePath = widgetData.getString("bike_image", null)
-                if (!imagePath.isNullOrEmpty()) {
-                    val bmp = BitmapFactory.decodeFile(imagePath)
-                    if (bmp != null) setImageViewBitmap(R.id.bike_image, bmp)
+                val odoPercent = widgetData.getString("bike_odo_progress", null)?.toIntOrNull()
+                if (odoPercent != null) {
+                    setProgressBar(R.id.bike_progress, 100, odoPercent.coerceIn(0, 100), false)
+                } else {
+                    setProgressBar(R.id.bike_progress, goal, odoKm.coerceAtMost(goal), false)
                 }
 
-                // 点击整个组件 → 直接拉起 App 并带上深链 data，
-                // Flutter 侧通过 HomeWidget.widgetClicked / initiallyLaunchedFromHomeWidget
-                // 拿到 bikeapp://detail/<bikeId> 后跳转对应详情页
+                // 下次保养：名称 + 剩余公里 / 已到期。提示文案（「剩 5 天」/
+                // 「剩 62 km」/「已到期」）由 Dart 侧按里程+时间双周期算好，
+                // Kotlin 只拼接展示，不重复实现阈值公式。
+                val serviceName = widgetData.getString("next_service_name", null)
+                val serviceHint = widgetData.getString("next_service_hint", null)
+                val serviceText = if (serviceName.isNullOrEmpty()) {
+                    "下次保养 · 未设置"
+                } else {
+                    "$serviceName · ${serviceHint ?: ""}"
+                }
+                setTextViewText(R.id.bike_next_service, serviceText)
+                // 曾用 RemoteViews.setInt("setTextColor"/"setBackgroundColor") 反射
+                // 设置状态色，但 MagicOS/EMUI 桌面 inflate 时会抛异常让整个组件
+                // 显示「无法加载小部件」。状态改为只靠上面的 hint 文字表达。
+                val serviceProgress =
+                    (widgetData.getString("next_service_progress", null)?.toIntOrNull() ?: 0)
+                        .coerceIn(0, 100)
+                setProgressBar(R.id.bike_service_progress, 100, serviceProgress, false)
+
+                // 车辆图片：内置车用静态透明车身图，避开离屏渲染可能带白底的问题；
+                // 用户上传图用 Flutter 渲染结果，白底在浅卡上自然融合。
+                val builtin = widgetData.getString("widget_bike_builtin", null) == "1"
+                val imagePath = widgetData.getString("bike_image", null)
+                if (builtin || imagePath.isNullOrEmpty()) {
+                    setImageViewResource(R.id.bike_image, R.drawable.widget_bike_light)
+                } else {
+                    val bmp = BitmapFactory.decodeFile(imagePath)
+                    if (bmp != null) {
+                        setImageViewBitmap(R.id.bike_image, bmp)
+                    } else {
+                        setImageViewResource(R.id.bike_image, R.drawable.widget_bike_light)
+                    }
+                }
+
+                // 点击组件 / 圆钮 → 拉起 App 并带深链 data。
+                // Flutter 侧 redirect 把 bikeapp:// 规范化到 /detail/:id：
+                //  - 整车点击 → 详情
+                //  - 记骑行钮 → 详情 + action=ride（首帧后弹记账）
+                //  - 保养钮   → 详情 + action=service（定位保养区）
                 val bikeId = widgetData.getString("widget_bike_id", null) ?: "vook_one"
-                val pendingIntent = HomeWidgetLaunchIntent.getActivity(
+                fun intentFor(action: String? = null) = HomeWidgetLaunchIntent.getActivity(
                     context,
                     MainActivity::class.java,
-                    Uri.parse("bikeapp://detail/$bikeId")
+                    Uri.parse(
+                        if (action == null) "bikeapp://detail/$bikeId"
+                        else "bikeapp://detail/$bikeId?action=$action"
+                    )
                 )
-                setOnClickPendingIntent(R.id.widget_root, pendingIntent)
+                setOnClickPendingIntent(R.id.widget_root, intentFor())
+                setOnClickPendingIntent(R.id.widget_action_ride, intentFor("ride"))
+                setOnClickPendingIntent(R.id.widget_action_service, intentFor("service"))
+                setOnClickPendingIntent(R.id.widget_action_detail, intentFor())
             }
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
     }
 }
 
-/** 紧凑版 2x2 组件：只展示品牌型号 + 里程数字 + 车图 */
+/** 紧凑版 2x2 组件：车名 + 里程 + 车图 + 记骑行圆钮。 */
 class BikeWidgetReceiverSmall : BikeWidgetReceiver() {
     override val layoutRes: Int = R.layout.bike_widget_small
 }

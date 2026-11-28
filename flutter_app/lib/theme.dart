@@ -2,58 +2,146 @@ import 'package:flutter/material.dart';
 
 /// 统一设计系统：配色、圆角、间距、字体与通用卡片组件。
 /// 所有屏幕共用这套规范，保证视觉一致。
+///
+/// 设计方向（对齐九号出行 App）：近纯黑底 + 深灰卡片 + 超大数字 hero，
+/// 强调色是亮蓝。所有 richness 留给车辆图片与里程数字，chrome 保持安静。
 class AppTheme {
   AppTheme._();
 
-  // ---------- 配色 ----------
-  /// 主色：深青绿，沉稳且有运动感
-  static const Color primary = Color(0xFF0E7C7B);
-  static const Color primaryDark = Color(0xFF0A5E5D);
-  static const Color primaryLight = Color(0xFFE0F2F1);
-  static const Color primarySoft = Color(0xFFF0F9F8);
+  // ---------- 中性 ramp（近纯黑） ----------
+  static const Color bg = Color(0xFF0B0B0D);
+  static const Color surface = Color(0xFF1A1A1F);
+  static const Color surfaceAlt = Color(0xFF141417);
+  static const Color border = Color(0xFF2A2A31);
+  static const Color textPrimary = Color(0xFFFFFFFF);
+  static const Color textSecondary = Color(0xFF9A9AA2);
+  static const Color textHint = Color(0xFF6E6E78);
 
-  /// 辅助色：琥珀色，用于 AI 提示 / 强调
-  static const Color accent = Color(0xFFF59E0B);
-  static const Color accentSoft = Color(0xFFFEF3C7);
-  static const Color accentDark = Color(0xFFB45309);
+  // ---------- 唯一强调色：亮蓝 ----------
+  /// 只用于主要动作、当前选中项、进度条与一个关键数字。
+  static const Color primary = Color(0xFF4DA3FF);
+  static const Color primaryDark = Color(0xFF2C7FE0);
+  static const Color primaryLight = Color(0xFF1B3050);
 
-  static const Color success = Color(0xFF16A34A);
-  static const Color warning = Color(0xFFD97706);
-  static const Color danger = Color(0xFFDC2626);
+  /// 语义色：深底上的高亮色，只承载状态含义。
+  static const Color success = Color(0xFF5AD19A);
+  static const Color warning = Color(0xFFF5B942);
+  static const Color danger = Color(0xFFFF6B5A);
 
-  static const Color bg = Color(0xFFF5F7FA);
-  static const Color surface = Color(0xFFFFFFFF);
-  static const Color border = Color(0xFFE2E8F0);
+  /// 图片底衬：深灰纯色，让白车身浮出。
+  static const Color imageBackdrop = Color(0xFF24242B);
 
-  static const Color textPrimary = Color(0xFF1E293B);
-  static const Color textSecondary = Color(0xFF64748B);
-  static const Color textHint = Color(0xFF94A3B8);
+  // ---------- 深色表面 ----------
+  /// 深色 hero 底：里程数字的高对比画布。
+  static const Color ink = Color(0xFF1A1A1F);
+  static const Color inkSoft = Color(0xFF9A9AA2);
+  static const Color inkLine = Color(0xFF34343D);
 
-  /// 图片底衬：浅主色纯色（与桌面组件卡片同色系）。
-  /// 不用渐变——界面保持中性，色彩来自内容本身，渐变底衬是模板感的主要来源。
-  static const Color imageBackdrop = Color(0xFFF0F9F8);
+  static const Color primaryOnDark = Color(0xFF4DA3FF);
 
-  // ---------- 圆角 ----------
-  static const double rCard = 16;
+  // ---------- 动效 token（flutter_animate 统一节奏） ----------
+  static const Duration motionFast = Duration(milliseconds: 180);
+  static const Duration motionBase = Duration(milliseconds: 420);
+  static const Duration motionSlow = Duration(milliseconds: 900);
+  static const Duration motionStaggerStep = Duration(milliseconds: 70);
+  static const Curve motionCurve = Curves.easeOutCubic;
+
+  // ---------- 圆角（nested：内层 = 外层 - padding） ----------
+  static const double rCard = 20;
   static const double rControl = 12;
-  static const double rImage = 16;
+  static const double rImage = 12;
   static const double rPill = 999;
 
-  // ---------- 间距 ----------
+  // ---------- 间距：全部 4 的倍数 ----------
   static const double spacePage = 16;
-  static const double spaceSection = 20;
+  static const double spaceSection = 24;
   static const double spaceControl = 12;
-  /// 区块标题上方的留白，标题与正文之间用 [spaceTitleGap]
   static const double spaceTitleBefore = 24;
   static const double spaceTitleGap = 12;
 
-  // ---------- 标题 ----------
-  /// 区块标题统一样式：所有页面标题都走这里，字号与字重不再各写一份
+  // ---------- 字号：五档 ----------
+  static const double fsMeta = 13;
+  static const double fsBody = 14;
+  static const double fsTitle = 16;
+  static const double fsPage = 20;
+  static const double fsFigure = 28;
+
+  /// 车控 hero 数字：九号式超大字号。
+  static const double fsHero = 56;
+
   static const TextStyle sectionTitle = TextStyle(
-      fontSize: 16, fontWeight: FontWeight.w700, color: textPrimary);
+      fontSize: fsTitle, fontWeight: FontWeight.w600, color: textPrimary);
+
+  /// 里程表式等宽数字：全 App 的数字统一走这里。
+  static TextStyle figure({
+    double size = fsFigure,
+    Color color = textPrimary,
+    FontWeight weight = FontWeight.w600,
+  }) =>
+      TextStyle(
+        fontSize: size,
+        fontWeight: weight,
+        color: color,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      );
+
+  static String formatKm(num value) {
+    final s = value.round().toString();
+    final buf = StringBuffer();
+    for (var i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 == 0) buf.write(',');
+      buf.write(s[i]);
+    }
+    return buf.toString();
+  }
 }
 
-/// 通用白色卡片：统一圆角、边框与内边距。
+/// 胎纹刻度：一道 1px 基线 + 均匀短刻度，第 5 格加长。
+/// 只出现在「里程」这个产品核心数字下方，是全 App 唯一的签名细节。
+class TreadScale extends StatelessWidget {
+  static const int _ticks = 24;
+  static const Color _color = AppTheme.inkLine;
+
+  const TreadScale({super.key});
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        height: 6,
+        width: double.infinity,
+        child: const CustomPaint(
+          painter: _TreadPainter(ticks: _ticks, color: _color),
+        ),
+      );
+}
+
+class _TreadPainter extends CustomPainter {
+  final int ticks;
+  final Color color;
+
+  const _TreadPainter({required this.ticks, required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1
+      ..style = PaintingStyle.stroke;
+    final y = size.height - 1;
+    canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
+    final step = size.width / (ticks - 1);
+    for (var i = 0; i < ticks; i++) {
+      final h = i % 5 == 0 ? size.height - 1 : (size.height - 1) * 0.5;
+      final x = step * i;
+      canvas.drawLine(Offset(x, y), Offset(x, y - h), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _TreadPainter old) =>
+      old.ticks != ticks || old.color != color;
+}
+
+/// 通用深色卡片：统一圆角与内边距，无边框（深灰底色自身区分层次）。
 class AppCard extends StatelessWidget {
   final Widget child;
   final Color? color;
@@ -78,69 +166,62 @@ class AppCard extends StatelessWidget {
       margin: margin,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppTheme.rCard),
-        side: const BorderSide(color: AppTheme.border),
       ),
       child: Padding(
         padding: padding ??
             const EdgeInsets.symmetric(
-                horizontal: AppTheme.spacePage, vertical: 14),
+                horizontal: AppTheme.spacePage,
+                vertical: AppTheme.spaceControl),
         child: child,
       ),
     );
   }
 }
 
-/// 统计小卡：白底 + 细边框，数字用主色。
-/// 界面保持中性，色彩只来自数据本身，不用渐变块。
+/// 统计小卡：标签 + 大数字，不加图标、不加迷你图。
 class StatTile extends StatelessWidget {
   final String label;
   final String value;
   final String? unit;
-  final IconData? icon;
 
   const StatTile({
     super.key,
     required this.label,
     required this.value,
     this.unit,
-    this.icon,
   });
 
   @override
   Widget build(BuildContext context) {
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+        padding: const EdgeInsets.symmetric(
+            vertical: AppTheme.spaceControl, horizontal: AppTheme.spaceControl),
         decoration: BoxDecoration(
           color: AppTheme.surface,
           borderRadius: BorderRadius.circular(AppTheme.rCard),
-          border: Border.all(color: AppTheme.border),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (icon != null)
-              Icon(icon, size: 16, color: AppTheme.primary),
-            const SizedBox(height: 6),
             Text(
               label,
-              style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+              style: const TextStyle(
+                  fontSize: AppTheme.fsMeta, color: AppTheme.textSecondary),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 8),
             Text(
-              unit == '¥' ? '¥$value' : value,
+              value,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                  color: AppTheme.primary),
+              style: AppTheme.figure(size: 20),
             ),
-            if (unit != null && unit != '¥')
-              Text(
-                unit!,
-                style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
-              ),
+            // 单位行始终占位，保证三张统计卡等高（如「本月花费」没有单位）。
+            Text(
+              (unit != null && unit != '¥') ? unit! : ' ',
+              style: const TextStyle(
+                  fontSize: AppTheme.fsMeta, color: AppTheme.textHint),
+            ),
           ],
         ),
       ),
@@ -148,27 +229,26 @@ class StatTile extends StatelessWidget {
   }
 }
 
-/// 提示条：用于 AI 提示、状态提醒等。
+/// 提示条：左侧一道细线 + 文字，不做色块、不做发光胶囊。
 class NoticeBar extends StatelessWidget {
   final IconData icon;
   final String text;
   final Color iconColor;
-  final Color bgColor;
   final VoidCallback? onTap;
 
   const NoticeBar({
     super.key,
     required this.icon,
     required this.text,
-    this.iconColor = AppTheme.primary,
-    this.bgColor = AppTheme.primarySoft,
+    this.iconColor = AppTheme.warning,
     this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     final body = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: const EdgeInsets.symmetric(
+          horizontal: AppTheme.spaceControl, vertical: 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -177,17 +257,18 @@ class NoticeBar extends StatelessWidget {
           Expanded(
             child: Text(
               text,
-              style: const TextStyle(fontSize: 13, color: AppTheme.textPrimary),
+              style: const TextStyle(
+                  fontSize: AppTheme.fsMeta, color: AppTheme.textSecondary),
             ),
           ),
         ],
       ),
     );
-    if (onTap == null) return AppCard(color: bgColor, child: body);
+    if (onTap == null) return body;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(AppTheme.rCard),
-      child: AppCard(color: bgColor, child: body),
+      borderRadius: BorderRadius.circular(AppTheme.rControl),
+      child: body,
     );
   }
 }
@@ -215,11 +296,13 @@ class PrimaryButton extends StatelessWidget {
         onPressed: busy ? null : onPressed,
         icon: busy
             ? const SizedBox(
-                width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2))
             : Icon(icon ?? Icons.check, size: 18),
         label: Text(busy ? '处理中…' : label),
         style: FilledButton.styleFrom(
-          padding: const EdgeInsets.symmetric(vertical: 14),
+          padding: const EdgeInsets.symmetric(vertical: AppTheme.spaceControl),
           shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(AppTheme.rControl)),
         ),
@@ -248,7 +331,8 @@ class OutlineButton extends StatelessWidget {
       icon: Icon(icon ?? Icons.add, size: 18),
       label: Text(label),
       style: OutlinedButton.styleFrom(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 18),
+        foregroundColor: AppTheme.textPrimary,
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
         shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppTheme.rControl)),
       ),

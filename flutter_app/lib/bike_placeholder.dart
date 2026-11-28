@@ -1,5 +1,7 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -27,7 +29,15 @@ Future<bool> _isPrivatePath(String path) async {
   return ok;
 }
 
-/// 统一处理车辆图片：assets 资源或本地文件路径，均可正常显示。
+/// Web 测试模式里 image_picker 返回的是 blob:/http(s): URL，
+/// 没有对应的实体文件，改用 NetworkImage 即可显示。
+bool _isWebImage(String path) =>
+    kIsWeb &&
+    (path.startsWith('blob:') ||
+        path.startsWith('http:') ||
+        path.startsWith('https:'));
+
+/// 统一处理车辆图片：assets 资源、本地文件路径或浏览器 URL，均可正常显示。
 class BikeImageWidget extends StatelessWidget {
   final Bike bike;
   final BoxFit fit;
@@ -35,10 +45,16 @@ class BikeImageWidget extends StatelessWidget {
   /// 列表等小尺寸场景传入，避免整图解码浪费内存
   final int? cacheWidth;
 
+  /// 桌面组件离屏渲染专用：预先解码并自适应提亮好的 ui.Image。
+  /// 传入后直接同步绘制（RawImage），绕过 FutureBuilder —— 因为
+  /// renderFlutterWidget 一次性 build/paint，不等待异步。
+  final ui.Image? overrideImage;
+
   const BikeImageWidget({
     required this.bike,
     this.fit = BoxFit.contain,
     this.cacheWidth,
+    this.overrideImage,
     super.key,
   });
 
@@ -48,8 +64,19 @@ class BikeImageWidget extends StatelessWidget {
     if (image == null || image.isEmpty) {
       return const SizedBox.shrink();
     }
+    if (overrideImage != null) {
+      return RawImage(image: overrideImage!, fit: fit);
+    }
     if (image.startsWith('assets/')) {
       return Image.asset(
+        image,
+        fit: fit,
+        cacheWidth: cacheWidth,
+        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+      );
+    }
+    if (_isWebImage(image)) {
+      return Image.network(
         image,
         fit: fit,
         cacheWidth: cacheWidth,
@@ -67,7 +94,8 @@ class _LocalImage extends StatelessWidget {
   final BoxFit fit;
   final int? cacheWidth;
 
-  const _LocalImage({required this.path, required this.fit, required this.cacheWidth});
+  const _LocalImage(
+      {required this.path, required this.fit, required this.cacheWidth});
 
   @override
   Widget build(BuildContext context) {
@@ -133,7 +161,8 @@ class _NoImagePlaceholder extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.pedal_bike, size: 40, color: AppTheme.primary),
+                const Icon(Icons.directions_bike_outlined,
+                    size: 40, color: AppTheme.primary),
                 const SizedBox(height: 6),
                 Text(
                   bike.displayName,
@@ -143,7 +172,7 @@ class _NoImagePlaceholder extends StatelessWidget {
                   style: const TextStyle(
                     color: AppTheme.textSecondary,
                     fontWeight: FontWeight.w600,
-                    fontSize: 13,
+                    fontSize: AppTheme.fsMeta,
                   ),
                 ),
               ],

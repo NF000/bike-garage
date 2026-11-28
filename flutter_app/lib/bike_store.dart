@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:path_provider/path_provider.dart';
 
 import 'models.dart';
+import 'web_storage.dart';
 
 /// 用户车库持久化：
 /// - 车辆数据存 documents/my_bikes.json
@@ -26,9 +28,11 @@ class BikeStore {
     return File('${dir.path}/$_fileName');
   }
 
-  static Future<List<Bike>> load() async {
-    final cached = _cache;
-    if (cached != null) return [...cached];
+  static String _webKey(String name) => 'bike_garage:$name';
+
+  /// 浏览器测试模式用 localStorage，原生仍走文件 + tmp 恢复。
+  static Future<String?> _readRaw() async {
+    if (kIsWeb) return webStorageRead(_webKey(_fileName));
     try {
       final f = await _jsonFile();
       // 上次写到一半留下 .tmp 且主文件不在时，用它恢复
@@ -36,12 +40,29 @@ class BikeStore {
       if (!await f.exists() && await tmp.exists()) {
         await tmp.rename(f.path);
       }
-      if (!await f.exists()) return [];
-      final raw = await f.readAsString();
-      if (raw.trim().isEmpty) return [];
+      if (!await f.exists()) return null;
+      return await f.readAsString();
+    } catch (_) {
+      try {
+        await _quarantine(await _jsonFile());
+      } catch (_) {}
+      return null;
+    }
+  }
+
+  static Future<List<Bike>> load() async {
+    final cached = _cache;
+    if (cached != null) return [...cached];
+    final raw = await _readRaw();
+    if (raw == null || raw.trim().isEmpty) {
+      _cache = [];
+      return [];
+    }
+    try {
       final decoded = jsonDecode(raw);
       if (decoded is! List) {
-        await _quarantine(f);
+        await _quarantineIfNative();
+        _cache = [];
         return [];
       }
 
@@ -62,12 +83,17 @@ class BikeStore {
       _cache = bikes;
       return [...bikes];
     } catch (_) {
-      try {
-        await _quarantine(await _jsonFile());
-      } catch (_) {}
+      await _quarantineIfNative();
       _cache = [];
       return [];
     }
+  }
+
+  static Future<void> _quarantineIfNative() async {
+    if (kIsWeb) return;
+    try {
+      await _quarantine(await _jsonFile());
+    } catch (_) {}
   }
 
   /// 把解析失败的原文件另存一份，保留可人工恢复的机会
@@ -85,10 +111,15 @@ class BikeStore {
           : bike;
 
   static Future<void> save(List<Bike> bikes) async {
-    final f = await _jsonFile();
-    final tmp = File('${f.path}.tmp');
-    await tmp.writeAsString(jsonEncode(bikes.map((b) => b.toJson()).toList()));
-    await tmp.rename(f.path);
+    final raw = jsonEncode(bikes.map((b) => b.toJson()).toList());
+    if (kIsWeb) {
+      await webStorageWrite(_webKey(_fileName), raw);
+    } else {
+      final f = await _jsonFile();
+      final tmp = File('${f.path}.tmp');
+      await tmp.writeAsString(raw);
+      await tmp.rename(f.path);
+    }
     _cache = [...bikes];
   }
 
@@ -146,6 +177,9 @@ class BikeStore {
   /// 扩展名只用于命名，解码由 Flutter 按文件内容判断；组件用的是
   /// widget_helper 重新渲染出的 PNG，不受原图格式影响。
   static Future<String> importImage(String sourcePath) async {
+    // Web 测试模式：image_picker 给的是 blob: URL，没有可复制的实体文件，
+    // 直接把 URL 当图片路径用（UI 侧会走 NetworkImage）。
+    if (kIsWeb) return sourcePath;
     final dir = await getApplicationDocumentsDirectory();
     final imgDir = Directory('${dir.path}/bike_images');
     if (!await imgDir.exists()) await imgDir.create(recursive: true);

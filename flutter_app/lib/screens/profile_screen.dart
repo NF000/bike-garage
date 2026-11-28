@@ -1,51 +1,30 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../async_ui.dart';
 import '../backup.dart';
 import '../backup_io.dart';
 import '../bike_placeholder.dart';
-import '../bike_store.dart';
-import '../local_data.dart';
+import '../maintenance.dart';
 import '../models.dart';
+import '../providers.dart';
 import '../ride_actions.dart';
+import '../ride_store.dart';
 import '../theme.dart';
-import '../widget_helper.dart';
-import 'add_bike_screen.dart';
-import 'detail_screen.dart';
-import 'lookup_settings_screen.dart';
-import 'stats_screen.dart';
 
-/// 我的车库：展示用户配置好的自行车，可设为桌面组件、记里程、查看详情、删除。
-class ProfileScreen extends StatefulWidget {
-  final VoidCallback onBikesChanged;
-  const ProfileScreen({required this.onBikesChanged, super.key});
+/// 我的车库（路由：`/garage`）。
+/// 数据与桌面组件绑定状态全部来自 Riverpod，写操作统一走 appActionsProvider；
+/// 跳转全部是 go_router 具名路径，不再向子页面传 Bike 或 onChanged 回调。
+class ProfileScreen extends ConsumerStatefulWidget {
+  const ProfileScreen({super.key});
 
   @override
-  State<ProfileScreen> createState() => _ProfileScreenState();
+  ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
 }
 
-class _ProfileScreenState extends State<ProfileScreen> {
-  List<Bike> _myBikes = [];
-  bool _loading = true;
-  String? _widgetBikeId;
+class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   bool _exporting = false; // 防连点：分享面板弹出期间不再触发第二次导出
-
-  @override
-  void initState() {
-    super.initState();
-    _reload();
-  }
-
-  Future<void> _reload() async {
-    setState(() => _loading = true);
-    final bikes = await BikeStore.load();
-    final widgetBikeId = await getWidgetBikeId();
-    if (!mounted) return;
-    setState(() {
-      _myBikes = bikes;
-      _widgetBikeId = widgetBikeId;
-      _loading = false;
-    });
-  }
 
   /// 导出备份：打包车库数据 + 图片走系统分享。
   /// 不含联网查询密钥——备份包会被分享出去，密钥只留在本机。
@@ -54,7 +33,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     setState(() => _exporting = true);
     try {
       final result = await shareBackup();
-      final bikeCount = _myBikes.length;
+      final bikeCount = ref.read(bikesProvider).value?.length ?? 0;
       final imageCount = result.entries
           .where((e) => e.startsWith('$kBackupImagesDir/'))
           .length;
@@ -74,12 +53,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  /// 导入备份：选 zip → 校验 → 合并不覆盖 → 刷新页面。
+  /// 导入备份：选 zip → 校验 → 合并不覆盖 → bump 版本号自动刷新。
   /// 必须先让用户确认策略，避免误以为会覆盖出「恢复出厂」效果。
   Future<void> _importBackup() async {
     try {
       final path = await pickBackupFile();
-      if (path == null || !mounted) return; // 用户取消 / 页面已销毁
+      if (path == null || !mounted) return;
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -103,10 +82,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       );
       if (confirmed != true) return;
 
-      final summary = await importBackupZip(path);
-      if (!mounted) return;
-      widget.onBikesChanged();
-      await _reload();
+      final summary = await ref.read(appActionsProvider).importBackup(path);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('导入完成：$summary')),
@@ -126,11 +102,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Future<void> _setWidget(Bike bike) async {
     try {
-      await updateBikeWidget(bike);
+      // 走 AppActions：写原生绑定后 bump 绑定版本号，「桌面组件中」角标与
+      // 首页 hero 才会立刻切到这辆车。
+      await ref.read(appActionsProvider).setWidgetBike(bike);
       if (!mounted) return;
-      setState(() => _widgetBikeId = bike.id);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已把 ${bike.displayName} 设为桌面组件，去桌面长按空白处添加查看')),
+        const SnackBar(content: Text('已设为桌面组件，长按桌面空白处可添加')),
       );
     } catch (e) {
       if (mounted) {
@@ -141,11 +118,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _logRide(Bike bike) async {
-    final updated = await logRide(context, bike);
-    if (updated != null) {
-      widget.onBikesChanged();
-      await _reload();
-    }
+    final input = await askRideKm(context, bike);
+    if (input == null) return;
+    final updated = await ref.read(appActionsProvider).logRide(
+          bike,
+          input.km,
+          costYuan: input.costYuan,
+        );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+          content: Text('已记录 +${input.km} km，累计 ${updated.odometerKm} km'
+              '${input.costYuan > 0 ? ' · ¥${input.costYuan.toStringAsFixed(2)}' : ''}')),
+    );
   }
 
   Future<void> _confirmDelete(Bike bike) async {
@@ -165,118 +150,323 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
     );
     if (ok != true) return;
-    await BikeStore.remove(bike.id);
-    // 如果删掉的正是组件车，回退到默认演示车，避免桌面组件残留旧数据
-    if (bike.id == _widgetBikeId) {
-      try {
-        await updateBikeWidget(demoBike);
-      } catch (_) {}
-    }
-    widget.onBikesChanged();
-    await _reload();
-    if (mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('已删除 ${bike.displayName}')));
-    }
+    final widgetBikeId = await ref.read(widgetBikeIdProvider.future);
+    await ref.read(appActionsProvider).removeFromGarage(bike.id, widgetBikeId);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('已删除 ${bike.displayName}')));
   }
 
   @override
   Widget build(BuildContext context) {
+    final bikesAsync = ref.watch(bikesProvider);
+    final widgetBikeAsync = ref.watch(widgetBikeIdProvider);
+    final ridesAsync = ref.watch(ridesProvider);
+    final itemsAsync = ref.watch(allMaintenanceItemsProvider);
+    // 仅首屏等数据；写操作后的重算不再整页骨架（各 provider 重算期间保留旧值）。
+    final loading = firstLoadPending([
+      bikesAsync,
+      widgetBikeAsync,
+      ridesAsync,
+      itemsAsync,
+    ]);
+    final myBikes = bikesAsync.value ?? const <Bike>[];
+    final widgetBikeId = widgetBikeAsync.value;
+    final rides = ridesAsync.value ?? const <RideEntry>[];
+    final items = itemsAsync.value ?? const <MaintenanceItem>[];
+    final ids = myBikes.map((b) => b.id).toSet();
+    final totalKm = myBikes.fold<int>(0, (sum, b) => sum + b.odometerKm);
+    final pending = pendingMaintenanceCount(
+      items.where((it) => ids.contains(it.bikeId)).toList(),
+    );
+    final monthCost = RideStore.monthCost(
+      RideStore.forBikes(rides, ids),
+      DateTime.now(),
+    );
+
     return Scaffold(
+      backgroundColor: AppTheme.bg,
       appBar: AppBar(
         title: const Text('我的车库'),
         actions: [
           IconButton(
             tooltip: '导出备份',
-            icon: const Icon(Icons.backup_outlined),
+            icon: const Icon(Icons.backup_outlined, size: 20),
+            color: AppTheme.textSecondary,
             onPressed: _exportBackup,
           ),
           IconButton(
             tooltip: '导入备份',
-            icon: const Icon(Icons.restore_outlined),
+            icon: const Icon(Icons.restore_outlined, size: 20),
+            color: AppTheme.textSecondary,
             onPressed: _importBackup,
           ),
           IconButton(
             tooltip: '联网查询设置',
-            icon: const Icon(Icons.cloud_outlined),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const LookupSettingsScreen()),
-            ),
+            icon: const Icon(Icons.cloud_outlined, size: 20),
+            color: AppTheme.textSecondary,
+            onPressed: () => context.push('/settings'),
           ),
           IconButton(
             tooltip: '车库统计',
-            icon: const Icon(Icons.bar_chart),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => StatsScreen(bikes: _myBikes)),
-            ),
+            icon: const Icon(Icons.bar_chart, size: 20),
+            color: AppTheme.textSecondary,
+            onPressed: () => context.push('/stats'),
           ),
         ],
       ),
-      body: _loading
+      body: loading
           ? const Center(child: CircularProgressIndicator())
-          : _myBikes.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 60),
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              children: [
+                _MineHeader(
+                  bikeCount: myBikes.length,
+                  totalKm: totalKm,
+                  pending: pending,
+                  monthCost: monthCost,
+                  onStats: () => context.push('/stats'),
+                  onSettings: () => context.push('/settings'),
+                  onPrivacy: () => context.push('/settings/privacy'),
+                  onExport: _exportBackup,
+                  onImport: _importBackup,
+                ),
+                const SizedBox(height: 8),
+                if (myBikes.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 48),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: const [
-                        Icon(Icons.garage_outlined,
-                            size: 64, color: AppTheme.textSecondary),
-                        SizedBox(height: 14),
+                        Icon(Icons.directions_bike_outlined,
+                            size: 48, color: AppTheme.textHint),
+                        SizedBox(height: 16),
                         Text('车库还是空的',
                             style: TextStyle(
-                                fontSize: 15,
+                                fontSize: AppTheme.fsTitle,
                                 fontWeight: FontWeight.w600,
                                 color: AppTheme.textPrimary)),
                         SizedBox(height: 4),
-                        Text('去首页搜索车型或手动添加一辆吧',
-                            style: TextStyle(color: AppTheme.textSecondary)),
+                        Text('点右上角「+」，录入第一辆车吧',
+                            style: TextStyle(
+                                fontSize: AppTheme.fsMeta,
+                                color: AppTheme.textSecondary)),
                       ],
                     ),
-                  ),
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: _myBikes.length,
-                  itemBuilder: (ctx, i) {
-                    final bike = _myBikes[i];
-                    final isOnWidget = bike.id == _widgetBikeId;
-                    return _GarageCard(
+                  )
+                else
+                  ...myBikes.map(
+                    (bike) => _GarageCard(
                       bike: bike,
-                      isOnWidget: isOnWidget,
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => DetailScreen(
-                            bike: bike,
-                            onChanged: () {
-                              widget.onBikesChanged();
-                              _reload();
-                            },
-                          ),
-                        ),
-                      ),
-                      onEdit: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => AddBikeScreen(
-                            initial: bike,
-                            onSaved: () {
-                              widget.onBikesChanged();
-                              _reload();
-                            },
-                          ),
-                        ),
-                      ),
+                      isOnWidget: bike.id == widgetBikeId,
+                      onTap: () => context.push('/detail/${bike.id}'),
+                      onEdit: () => context.push('/bike/${bike.id}/edit'),
                       onDelete: () => _confirmDelete(bike),
                       onLogRide: () => _logRide(bike),
                       onSetWidget: () => _setWidget(bike),
-                    );
-                  },
+                    ),
+                  ),
+              ],
+            ),
+    );
+  }
+}
+
+/// 我的页头部（对齐图3）：头像 + 四数概览 + 功能入口列表。
+class _MineHeader extends StatelessWidget {
+  final int bikeCount;
+  final int totalKm;
+  final int pending;
+  final double monthCost;
+  final VoidCallback onStats;
+  final VoidCallback onSettings;
+  final VoidCallback onPrivacy;
+  final VoidCallback onExport;
+  final VoidCallback onImport;
+
+  const _MineHeader({
+    required this.bikeCount,
+    required this.totalKm,
+    required this.pending,
+    required this.monthCost,
+    required this.onStats,
+    required this.onSettings,
+    required this.onPrivacy,
+    required this.onExport,
+    required this.onImport,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // 头像 + 名称
+        Row(
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: const BoxDecoration(
+                color: AppTheme.surface,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.person,
+                  size: 28, color: AppTheme.textSecondary),
+            ),
+            const SizedBox(width: 14),
+            const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('本地车库',
+                    style: TextStyle(
+                      fontSize: AppTheme.fsPage,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.textPrimary,
+                    )),
+                SizedBox(height: 4),
+                Text('本地存储 · 无账号',
+                    style: TextStyle(
+                      fontSize: AppTheme.fsMeta,
+                      color: AppTheme.textHint,
+                    )),
+              ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+        // 四数概览
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceAround,
+          children: [
+            _MineStat(label: '车辆', value: '$bikeCount'),
+            _MineStat(label: '总里程', value: '$totalKm'),
+            _MineStat(label: '待保养', value: '$pending'),
+            _MineStat(
+              label: '本月花费',
+              value: '¥${monthCost.toStringAsFixed(0)}',
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+        // 功能入口
+        _MineTile(
+          icon: Icons.bar_chart_outlined,
+          title: '车库统计',
+          subtitle: '里程趋势与骑行记录',
+          onTap: onStats,
+        ),
+        _MineTile(
+          icon: Icons.cloud_outlined,
+          title: '联网查询设置',
+          subtitle: '自定义大模型服务端',
+          onTap: onSettings,
+        ),
+        _MineTile(
+          icon: Icons.backup_outlined,
+          title: '导出备份',
+          subtitle: '打包数据与图片',
+          onTap: onExport,
+        ),
+        _MineTile(
+          icon: Icons.restore_outlined,
+          title: '导入备份',
+          subtitle: '合并不覆盖已有数据',
+          onTap: onImport,
+        ),
+        _MineTile(
+          icon: Icons.privacy_tip_outlined,
+          title: '隐私与权限说明',
+          subtitle: '本地存储与权限清单',
+          onTap: onPrivacy,
+        ),
+      ],
+    );
+  }
+}
+
+class _MineStat extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _MineStat({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Text(
+          value,
+          style: AppTheme.figure(size: AppTheme.fsTitle, weight: FontWeight.w600),
+        ),
+        const SizedBox(height: 2),
+        Text(label,
+            style: const TextStyle(
+                fontSize: AppTheme.fsMeta, color: AppTheme.textHint)),
+      ],
+    );
+  }
+}
+
+class _MineTile extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const _MineTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppTheme.rCard),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: const BoxDecoration(
+                  color: AppTheme.surfaceAlt,
+                  shape: BoxShape.circle,
                 ),
+                child: Icon(icon, size: 20, color: AppTheme.primary),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title,
+                        style: const TextStyle(
+                          fontSize: AppTheme.fsBody,
+                          fontWeight: FontWeight.w500,
+                          color: AppTheme.textPrimary,
+                        )),
+                    const SizedBox(height: 2),
+                    Text(subtitle,
+                        style: const TextStyle(
+                          fontSize: AppTheme.fsMeta,
+                          color: AppTheme.textHint,
+                        )),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right,
+                  size: 18, color: AppTheme.textHint),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -301,85 +491,106 @@ class _GarageCard extends StatelessWidget {
     required this.onSetWidget,
   });
 
+  /// 车库卡操作按钮：统一样式，供 Wrap 左对齐排布。
+  Widget _cardAction({
+    required IconData icon,
+    required String label,
+    required VoidCallback onPressed,
+    Color foreground = AppTheme.textPrimary,
+  }) =>
+      OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: foreground,
+          padding: const EdgeInsets.symmetric(
+              horizontal: AppTheme.spaceControl, vertical: 8),
+          minimumSize: const Size(0, 36),
+        ),
+        onPressed: onPressed,
+        icon: Icon(icon, size: 18),
+        label: Text(label),
+      );
+
   @override
   Widget build(BuildContext context) {
     return Card(
-      margin: const EdgeInsets.symmetric(vertical: 6),
+      margin: const EdgeInsets.symmetric(vertical: 8),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        padding: const EdgeInsets.all(AppTheme.spaceControl),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             InkWell(
               onTap: onTap,
-              borderRadius: BorderRadius.circular(10),
-              child: ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: ClipRRect(
-                  borderRadius: BorderRadius.circular(AppTheme.rControl),
-                  child: SizedBox(
-                    width: 72,
-                    height: 56,
-                    child: BikePlaceholder(bike: bike, cacheWidth: 200),
-                  ),
-                ),
-                title: Text(
-                  bike.displayName,
-                  style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: AppTheme.textPrimary),
-                ),
-                subtitle: Text(
-                  '${bike.category} · ${bike.odometerKm} km'
-                  '${isOnWidget ? ' · 桌面组件中' : ''}',
-                  style: const TextStyle(
-                      fontSize: 13, color: AppTheme.textSecondary),
-                ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
+              borderRadius: BorderRadius.circular(AppTheme.rControl),
+              child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: Row(
                   children: [
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.edit_outlined, size: 18),
-                      tooltip: '编辑',
-                      onPressed: onEdit,
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(AppTheme.rImage),
+                      child: SizedBox(
+                        width: 88,
+                        height: 64,
+                        child: BikePlaceholder(bike: bike, cacheWidth: 240),
+                      ),
                     ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.delete_outline, size: 18),
-                      tooltip: '删除',
-                      onPressed: onDelete,
+                    const SizedBox(width: AppTheme.spaceControl),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            bike.displayName,
+                            style: const TextStyle(
+                                fontSize: AppTheme.fsBody,
+                                fontWeight: FontWeight.w500,
+                                color: AppTheme.textPrimary),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${bike.category} · ${bike.odometerKm} km'
+                            '${isOnWidget ? ' · 桌面组件中' : ''}',
+                            style: AppTheme.figure(
+                                size: AppTheme.fsMeta,
+                                weight: FontWeight.w400,
+                                color: AppTheme.textSecondary),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
               ),
             ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+            const SizedBox(height: AppTheme.spaceControl),
+            const Divider(height: 1),
+            const SizedBox(height: AppTheme.spaceControl),
+            // 编辑 / 删除 / 两个动作统一左对齐到同一条起始轴；窄屏自动换行
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppTheme.primary,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 8),
-                    minimumSize: const Size(0, 36),
-                  ),
+                _cardAction(
+                  icon: Icons.add_circle_outline,
+                  label: '记一次骑行',
                   onPressed: onLogRide,
-                  icon: const Icon(Icons.add_circle_outline, size: 16),
-                  label: const Text('记一次骑行'),
                 ),
-                const SizedBox(width: 8),
-                FilledButton.tonalIcon(
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 8),
-                    minimumSize: const Size(0, 36),
-                  ),
+                _cardAction(
+                  icon: Icons.dashboard_outlined,
+                  label: isOnWidget ? '更新桌面组件' : '设为桌面组件',
                   onPressed: onSetWidget,
-                  icon: const Icon(Icons.add_to_home_screen, size: 16),
-                  label: Text(
-                    isOnWidget ? '更新桌面组件' : '设为桌面组件',
-                  ),
+                ),
+                _cardAction(
+                  icon: Icons.edit_outlined,
+                  label: '编辑',
+                  onPressed: onEdit,
+                ),
+                _cardAction(
+                  icon: Icons.delete_outline,
+                  label: '删除',
+                  onPressed: onDelete,
+                  foreground: AppTheme.danger,
                 ),
               ],
             ),

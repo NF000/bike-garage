@@ -1,0 +1,255 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'backup.dart';
+import 'backup_io.dart';
+import 'bike_store.dart';
+import 'garage_actions.dart';
+import 'local_data.dart';
+import 'lookup_config.dart';
+import 'maintenance.dart';
+import 'models.dart';
+import 'ride_actions.dart';
+import 'ride_store.dart';
+import 'service_actions.dart';
+import 'service_log.dart';
+import 'widget_helper.dart';
+
+/// 应用状态层（阶段三：全量迁移后的单一数据入口）。
+///
+/// 规则：
+/// - 页面只 `ref.watch` 这里的 provider 读数据，只 `ref.read(appActionsProvider)`
+///   调写操作；页面不再直接 BikeStore/RideStore.load，也不再互传 onChanged 回调。
+/// - 底层静态 store 的原子写、损坏隔离等能力原样保留，provider 只做响应式包装。
+/// - 所有写操作统一经 [AppActions] 收口并 bump 版本号，读端自动重算，
+///   替代旧的 ValueKey(_bikeVersion) 强制重建机制。
+
+/// 车库数据版本号。任意车库写操作后 bump()，所有 watch 端同步刷新。
+class GarageRevisionNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void bump() {
+    // 只改 state。依赖本 provider 的 FutureProvider 会自动重算；
+    // 在 Notifier 内 invalidate 依赖方会触发 CircularDependencyError。
+    state++;
+  }
+}
+
+final garageRevisionProvider =
+    NotifierProvider<GarageRevisionNotifier, int>(GarageRevisionNotifier.new);
+
+/// 联网配置版本号。密钥变更与车库数据无关，单独一条链路避免无谓刷新。
+class ConfigRevisionNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void bump() => state++;
+}
+
+final configRevisionProvider =
+    NotifierProvider<ConfigRevisionNotifier, int>(ConfigRevisionNotifier.new);
+
+/// 桌面组件绑定版本号。
+///
+/// 「设为桌面组件」只改原生 SharedPreferences 里的 widget_bike_id，不属于车库数据，
+/// 所以单独一条链路：bump 它 → widgetBikeIdProvider 重读绑定车 → 首页 hero、
+/// 「桌面组件中」角标立即跟上。若混用 garageRevision，会把车库 / 骑行 / 保养
+/// 全部无谓重算一遍，只为了一个 id 变化。
+class WidgetBindingNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void bump() => state++;
+}
+
+final widgetBindingRevisionProvider =
+    NotifierProvider<WidgetBindingNotifier, int>(WidgetBindingNotifier.new);
+
+/// 响应式车库列表。包装 BikeStore.load()，保留其原子写/损坏隔离行为。
+final bikesProvider = FutureProvider<List<Bike>>((ref) async {
+  ref.watch(garageRevisionProvider);
+  return BikeStore.load();
+});
+
+/// 响应式骑行记录。
+final ridesProvider = FutureProvider<List<RideEntry>>((ref) async {
+  ref.watch(garageRevisionProvider);
+  return RideStore.load();
+});
+
+/// 响应式保养完成记录（旧版字段，仅供导入兼容测试）。
+final maintenanceProvider = FutureProvider<Map<String, int>>((ref) async {
+  ref.watch(garageRevisionProvider);
+  return MaintenanceStore.load();
+});
+
+/// 响应式保养 / 换件历史（只增不改，清零不会丢）。
+final serviceLogProvider = FutureProvider<List<ServiceRecord>>((ref) async {
+  ref.watch(garageRevisionProvider);
+  return ServiceLogStore.load();
+});
+
+/// 单辆车的保养历史，详情页按 id 读取。
+final serviceLogForBikeProvider =
+    FutureProvider.family<List<ServiceRecord>, String>((ref, bikeId) async {
+  ref.watch(garageRevisionProvider);
+  final all = await ref.watch(serviceLogProvider.future);
+  return ServiceLogStore.forBike(all, bikeId);
+});
+
+/// 响应式保养项（新版：每条项目独立里程与阈值）。
+final allMaintenanceItemsProvider = FutureProvider<List<MaintenanceItem>>((ref) async {
+  ref.watch(garageRevisionProvider);
+  return MaintenanceItemStore.load();
+});
+
+/// 单辆车的保养项。详情页按 id 读取；内置目录车没有持久化项时为 null。
+final maintenanceItemsProvider =
+    FutureProvider.family<List<MaintenanceItem>, String>((ref, bikeId) async {
+  ref.watch(garageRevisionProvider);
+  // 首次读取时按车型模板补齐（幂等），顺便把旧版 maintenance.json 折算成项目里程。
+  final bike = await ref.watch(bikeByIdProvider(bikeId).future);
+  return MaintenanceItemStore.ensureForBike(
+    bikeId,
+    bikeOdoKm: bike?.odometerKm ?? 0,
+  );
+});
+
+/// 桌面组件当前绑定的车 id。
+/// 同时依赖车库版本（删车会让绑定回退到演示车）与绑定版本（主动设为组件）。
+final widgetBikeIdProvider = FutureProvider<String?>((ref) async {
+  ref.watch(garageRevisionProvider);
+  ref.watch(widgetBindingRevisionProvider);
+  return getWidgetBikeId();
+});
+
+/// 联网查询配置（密钥只在应用私有目录，不进备份包）。
+final lookupConfigProvider = FutureProvider<LookupConfig>((ref) async {
+  ref.watch(configRevisionProvider);
+  return LookupConfigStore.load();
+});
+
+/// 按 id 解析详情页/编辑页要展示的车：
+/// 优先车库版本（用户改过里程/位置/图片），找不到再回退内置车型目录。
+/// 这是一个纯读取编排，详情页与编辑页共用，深链和内部跳转因此得到同一份数据。
+final bikeByIdProvider = FutureProvider.family<Bike?, String>((ref, id) async {
+  final bikes = await ref.watch(bikesProvider.future);
+  for (final b in bikes) {
+    if (b.id == id) return b;
+  }
+  return findBikeById(id);
+});
+
+/// 写操作收口。每个方法内部完成「落盘 + 必要副作用 + bump」，
+/// 调用方不需要知道版本号机制，也不会漏 bump。
+class AppActions {
+  AppActions(this._ref);
+
+  final Ref _ref;
+
+  void _bumpGarage() => _ref.read(garageRevisionProvider.notifier).bump();
+  void _bumpConfig() => _ref.read(configRevisionProvider.notifier).bump();
+
+  /// 相册图片落到应用私有目录（纯 IO，不涉及车库版本号）。
+  Future<String> importImage(String sourcePath) =>
+      BikeStore.importImage(sourcePath);
+
+  Future<AddResult> addFromCatalog(Bike bike) async {
+    final result = await addBikeToGarage(bike);
+    if (result.added) _bumpGarage();
+    return result;
+  }
+
+  Future<void> removeFromGarage(String bikeId, String? widgetBikeId) async {
+    await removeBikeFromGarage(bikeId, widgetBikeId);
+    _bumpGarage();
+  }
+
+  /// 新增或编辑保存。清孤儿图 / 刷新桌面组件由 afterBikeSaved 统一负责。
+  Future<void> saveBike(Bike bike, {String? oldImage}) async {
+    await BikeStore.add(bike);
+    await afterBikeSaved(bike, oldImage: oldImage);
+    _bumpGarage();
+  }
+
+  /// 记录一次骑行。弹窗输入属于 UI，见 [askRideKm]；这里只负责落盘。
+  /// 里程会同时摊到这辆车的所有保养项，花费记入本月统计。
+  Future<Bike> logRide(
+    Bike bike,
+    int km, {
+    double costYuan = 0,
+  }) async {
+    final updated = await recordRide(bike, km, costYuan: costYuan);
+    _bumpGarage();
+    return updated;
+  }
+
+  /// 标记某条保养项完成：先追加一条不可变历史，再清零这一条的里程。
+  /// 别的项不受影响；历史保留当时的里程/花费/备注，供详情页时间线展示。
+  Future<ServiceRecord> markMaintenanceDone(
+    Bike bike,
+    MaintenanceItem item, {
+    double costYuan = 0,
+    String note = '',
+  }) async {
+    final record = await writeServiceRecord(
+      bike: bike,
+      item: item,
+      costYuan: costYuan,
+      note: note,
+    );
+    if (await getWidgetBikeId() == bike.id) {
+      await updateBikeWidget(bike);
+    }
+    _bumpGarage();
+    return record;
+  }
+
+  /// 新增 / 修改 / 删除自定义保养项。
+  Future<void> saveMaintenanceItem(MaintenanceItem item) async {
+    await MaintenanceItemStore.upsert(item);
+    _bumpGarage();
+  }
+
+  Future<void> removeMaintenanceItem(Bike bike, String itemId) async {
+    await MaintenanceItemStore.remove(itemId);
+    if (await getWidgetBikeId() == bike.id) {
+      await updateBikeWidget(bike);
+    }
+    _bumpGarage();
+  }
+
+  /// 保存/清除停车位置。若这辆车正显示在桌面组件上，同步刷新组件。
+  Future<void> saveParking(Bike bike) async {
+    await saveBike(bike);
+  }
+
+  /// 把某辆车设为桌面组件。
+  ///
+  /// 必须走这里而不是在页面里直接调 updateBikeWidget：写进原生的是
+  /// widget_bike_id，只有 bump 绑定版本号，读端才会重新取绑定车，
+  /// 否则首页 hero 与「桌面组件中」角标会一直停在旧车，直到下次车库写入。
+  Future<void> setWidgetBike(Bike bike) async {
+    await updateBikeWidget(bike);
+    _ref.read(widgetBindingRevisionProvider.notifier).bump();
+  }
+
+  /// 备份导入：底层会重建缓存，这里额外 bump 让各页面重取。
+  Future<ImportSummary> importBackup(String path) async {
+    final summary = await importBackupZip(path);
+    _bumpGarage();
+    return summary;
+  }
+
+  Future<void> saveLookupConfig(LookupConfig config) async {
+    await LookupConfigStore.save(config);
+    _bumpConfig();
+  }
+
+  Future<void> clearLookupConfig() async {
+    await LookupConfigStore.clear();
+    _bumpConfig();
+  }
+}
+
+final appActionsProvider = Provider<AppActions>((ref) => AppActions(ref));

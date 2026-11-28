@@ -15,8 +15,10 @@ import 'dart:convert';
 
 import 'package:archive/archive.dart';
 
+import 'maintenance.dart';
 import 'models.dart';
 import 'ride_store.dart';
+import 'service_log.dart';
 
 /// 当前备份格式版本。导入时据此决定能否恢复、要不要迁移。
 const int kBackupSchemaVersion = 1;
@@ -25,6 +27,9 @@ const int kBackupSchemaVersion = 1;
 const String kBackupBikesFile = 'my_bikes.json';
 const String kBackupRidesFile = 'ride_log.json';
 const String kBackupMaintenanceFile = 'maintenance.json';
+const String kBackupMaintenanceItemsFile = 'maintenance_items.json';
+const String kBackupServiceLogFile = 'service_log.json';
+const String kBackupReportFile = 'garage_report.csv';
 const String kBackupImagesDir = 'bike_images';
 
 /// 允许进备份包的数据文件白名单。
@@ -34,6 +39,9 @@ const Set<String> kBackupAllowedFiles = {
   kBackupBikesFile,
   kBackupRidesFile,
   kBackupMaintenanceFile,
+  kBackupMaintenanceItemsFile,
+  kBackupServiceLogFile,
+  kBackupReportFile,
 };
 
 /// 导入包字节上限（50 MB）。超过直接拒绝，避免大包把内存吃满。
@@ -71,6 +79,7 @@ class RestorePlan {
   final int bikesAdded;
   final int ridesAdded;
   final int maintenanceAdded;
+  final List<ServiceRecord> serviceRecords; // 备份历史中本机没有的条目
   final int imagesRestored; // 计划值；实际写入数以 ImportSummary 为准
 
   const RestorePlan({
@@ -81,6 +90,7 @@ class RestorePlan {
     required this.ridesAdded,
     required this.maintenanceAdded,
     required this.imagesRestored,
+    this.serviceRecords = const [],
   });
 }
 
@@ -89,6 +99,12 @@ class ImportSummary {
   final int bikesAdded;
   final int ridesAdded;
   final int maintenanceAdded;
+
+  /// 新版保养项恢复条数（旧包为 0）。
+  final int maintenanceItemsAdded;
+
+  /// 保养历史恢复条数（旧包为 0）。
+  final int serviceRecordsAdded;
   final int imagesRestored;
 
   const ImportSummary({
@@ -96,12 +112,14 @@ class ImportSummary {
     required this.ridesAdded,
     required this.maintenanceAdded,
     required this.imagesRestored,
+    this.maintenanceItemsAdded = 0,
+    this.serviceRecordsAdded = 0,
   });
 
   @override
-  String toString() =>
-      '新增 $bikesAdded 辆车 · $ridesAdded 条骑行 · '
-      '$maintenanceAdded 条保养 · $imagesRestored 张图';
+  String toString() => '新增 $bikesAdded 辆车 · $ridesAdded 条骑行 · '
+      '$maintenanceAdded 条保养 · $maintenanceItemsAdded 条保养项 · '
+      '$serviceRecordsAdded 条保养历史 · $imagesRestored 张图';
 }
 
 /// 把 [files]（文件名 → 原始 JSON 文本）与 [images] 打包成 zip 字节。
@@ -180,8 +198,9 @@ String _relativizeBikeImages(String rawJson) {
 
 /// 从图片路径取出安全的文件名（防目录穿越）。
 String? _safeImageName(String path) {
-  final name = path.split(RegExp(r'[/\\]')).lastWhere((s) => s.isNotEmpty,
-      orElse: () => '');
+  final name = path
+      .split(RegExp(r'[/\\]'))
+      .lastWhere((s) => s.isNotEmpty, orElse: () => '');
   if (name.isEmpty || name == '.' || name == '..') return null;
   return name;
 }
@@ -288,6 +307,8 @@ RestorePlan planRestore({
   required Map<String, int> backupMaintenance,
   required Set<String> availableImages,
   required String documentsPath,
+  List<ServiceRecord> localServiceRecords = const [],
+  List<ServiceRecord> backupServiceRecords = const [],
 }) {
   // 车辆：本地优先，只补 id 不存在的车；图片相对路径 → 本机绝对路径
   final bikes = <Bike>[...localBikes];
@@ -303,7 +324,8 @@ RestorePlan planRestore({
       final name = _safeImageName(img);
       // 只有备份包里真有这张图才引用它，否则置空走占位图，避免悬空路径
       if (name != null && availableImages.contains(name)) {
-        restored = bike.copyWith(image: '$documentsPath/$kBackupImagesDir/$name');
+        restored =
+            bike.copyWith(image: '$documentsPath/$kBackupImagesDir/$name');
         imagesToRestore.add(name);
       } else {
         restored = bike.copyWith(clearImage: true);
@@ -332,6 +354,13 @@ RestorePlan planRestore({
     }
   }
 
+  // 保养历史：按 id 去重，本地已有保留，只补新增。
+  final serviceKeys = localServiceRecords.map((r) => r.id).toSet();
+  final serviceRecords = <ServiceRecord>[];
+  for (final r in backupServiceRecords) {
+    if (r.id.isNotEmpty && serviceKeys.add(r.id)) serviceRecords.add(r);
+  }
+
   return RestorePlan(
     bikes: bikes,
     rideIndexes: rideIndexes,
@@ -340,7 +369,136 @@ RestorePlan planRestore({
     ridesAdded: rideIndexes.length,
     maintenanceAdded: maintenanceAdded,
     imagesRestored: imagesToRestore.length,
+    serviceRecords: serviceRecords,
   );
+}
+
+/// 从 JSON 文本解出新版保养项列表（旧包没有该文件，返回空）。
+List<MaintenanceItem> parseBackupMaintenanceItems(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return const [];
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) return const [];
+    final result = <MaintenanceItem>[];
+    final seen = <String>{};
+    for (final item in decoded) {
+      if (item is! Map) continue;
+      try {
+        final parsed =
+            MaintenanceItem.fromJson(Map<String, dynamic>.from(item));
+        if (parsed.id.isNotEmpty && seen.add(parsed.id)) result.add(parsed);
+      } catch (_) {}
+    }
+    return result;
+  } catch (_) {
+    return const [];
+  }
+}
+
+String _csvCell(String text) {
+  final escaped = text.replaceAll('"', '""');
+  return '"$escaped"';
+}
+
+/// 从 JSON 文本解出保养历史（旧包没有该文件，返回空）。
+List<ServiceRecord> parseBackupServiceLog(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return const [];
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) return const [];
+    final result = <ServiceRecord>[];
+    final seen = <String>{};
+    for (final item in decoded) {
+      if (item is! Map) continue;
+      try {
+        final parsed =
+            ServiceRecord.fromJson(Map<String, dynamic>.from(item));
+        if (parsed.id.isNotEmpty &&
+            parsed.millis > 0 &&
+            seen.add(parsed.id)) {
+          result.add(parsed);
+        }
+      } catch (_) {}
+    }
+    return result;
+  } catch (_) {
+    return const [];
+  }
+}
+
+/// 人类可读的 CSV 明细：车辆 / 骑行 / 保养项 / 保养历史四类行混排，Excel 直接打开。
+/// 纯函数，不碰文件系统。金额保留两位，日期用本地可读格式。
+String buildGarageReportCsv({
+  required List<Bike> bikes,
+  required List<RideEntry> rides,
+  required List<MaintenanceItem> items,
+  required DateTime now,
+  List<ServiceRecord> services = const [],
+}) {
+  final rows = <List<String>>[
+    ['类型', '车辆', '名称/项目', '数值(km/元)', '里程阈值(km)', '天数阈值', '状态/备注'],
+  ];
+  String bikeName(String id) => bikes
+      .firstWhere((b) => b.id == id,
+          orElse: () => const Bike(
+              id: '',
+              brand: '',
+              model: '',
+              category: '',
+              year: 0,
+              price: 0,
+              color: '',
+              description: '',
+              specs: {}))
+      .displayName;
+
+  for (final b in bikes) {
+    rows.add([
+      '车辆',
+      b.displayName,
+      b.category,
+      '${b.odometerKm}',
+      '',
+      '${b.year} 年 · ¥${b.price} · ${b.location.isEmpty ? '未记录位置' : b.location}',
+    ]);
+  }
+  for (final e in rides) {
+    rows.add([
+      '骑行',
+      bikeName(e.bikeId),
+      '${e.date.year}-${e.date.month.toString().padLeft(2, '0')}-${e.date.day.toString().padLeft(2, '0')}',
+      '${e.km} km',
+      '',
+      e.costYuan > 0 ? '花费 ¥${e.costYuan.toStringAsFixed(2)}' : '',
+    ]);
+  }
+  for (final it in items) {
+    final st = maintenanceStatus(it, now);
+    rows.add([
+      '保养项',
+      bikeName(it.bikeId),
+      it.name,
+      '已跑 ${it.km} km',
+      '${it.intervalKm}',
+      it.intervalDays > 0 ? '${it.intervalDays}' : '',
+      st.overdue ? '已到期' : (st.dueSoon ? '临近 · ${st.hint}' : st.hint),
+    ]);
+  }
+  for (final s in services) {
+    rows.add([
+      '保养历史',
+      bikeName(s.bikeId),
+      s.itemName,
+      '${s.odoKm} km',
+      '',
+      s.costYuan > 0 ? '花费 ¥${s.costYuan.toStringAsFixed(2)}' : '',
+      '${s.date.year}-${s.date.month.toString().padLeft(2, '0')}-'
+          '${s.date.day.toString().padLeft(2, '0')}'
+          '${s.note.isEmpty ? '' : ' · ${s.note}'}',
+    ]);
+  }
+  rows.add(['导出时间', '', now.toIso8601String(), '', '', '']);
+  return rows.map((r) => r.map(_csvCell).join(',')).join('\r\n');
 }
 
 /// 从 JSON 文本解出车辆列表，单条坏记录跳过（与 BikeStore.load 同策略）。

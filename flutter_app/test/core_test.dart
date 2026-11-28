@@ -26,14 +26,26 @@ void main() {
       for (var km = 0; km <= 12000; km += 137) {
         final goal = odoGoal(km);
         expect(goal, greaterThan(km), reason: '目标必须严格大于当前里程 ($km)');
-        expect(km / goal, lessThanOrEqualTo(1.0));
+        final p = odoProgress(km);
+        expect(p.fraction, lessThanOrEqualTo(1.0));
+        expect(p.fraction, greaterThanOrEqualTo(0.0));
+        expect(p.remainingKm, goal - km);
       }
     });
 
-    test('整千公里时不再出现「满格后回落」', () {
-      expect(3999 / odoGoal(3999), closeTo(0.9998, 0.0001));
-      expect(4000 / odoGoal(4000), closeTo(0.8, 0.0001));
-      expect(4001 / odoGoal(4001), closeTo(0.8002, 0.0001));
+    test('进度按「本周期」算，跨整千重置而不是永远接近满格', () {
+      // App hero 与桌面组件共用 odoProgress，两端不再各算一份百分比
+      expect(odoProgress(0).fraction, closeTo(0.0, 1e-9));
+      expect(odoProgress(4236).cycleStart, 4000);
+      expect(odoProgress(4236).fraction, closeTo(0.236, 1e-9));
+      expect(odoProgress(4236).percent, 24);
+      expect(odoProgress(4999).percent, 100);
+      // 关键的「没有意义跳变」：恰好 4000 时是新周期起点，从 0 重新走
+      expect(odoProgress(3999).fraction, closeTo(0.999, 1e-9));
+      expect(odoProgress(4000).fraction, closeTo(0.0, 1e-9));
+      expect(odoProgress(4001).fraction, closeTo(0.001, 1e-9));
+      // 旧口径（km / goal）在同一批数据上会永远停在 0.83~1.0，这里显式反证
+      expect(odoProgress(4236).fraction, isNot(closeTo(4236 / 5000, 1e-9)));
     });
   });
 
@@ -98,8 +110,15 @@ void main() {
     test('colorValue 对非法色值回退而非抛异常', () {
       expect(
         const Bike(
-          id: 'x', brand: 'A', model: 'B', category: 'C', year: 2024,
-          price: 0, color: 'not-a-color', description: '', specs: {},
+          id: 'x',
+          brand: 'A',
+          model: 'B',
+          category: 'C',
+          year: 2024,
+          price: 0,
+          color: 'not-a-color',
+          description: '',
+          specs: {},
         ).colorValue,
         const Color(0xFF2d3436),
       );
@@ -126,8 +145,8 @@ void main() {
     });
 
     test('clearParking 同时清文字与时间戳，不动里程', () {
-      final parked = sample().copyWith(
-          parkedAt: 'B2', parkedAtMillis: 1700000000000);
+      final parked =
+          sample().copyWith(parkedAt: 'B2', parkedAtMillis: 1700000000000);
       final cleared = parked.copyWith(clearParking: true);
       expect(cleared.parkedAt, isEmpty);
       expect(cleared.parkedAtMillis, 0);
@@ -136,21 +155,25 @@ void main() {
   });
 
   group('本地车型搜索', () {
+    test('内置目录只保留 VOOK ONE', () {
+      expect(allBikes.length, 1);
+      expect(allBikes.single.id, 'vook_one');
+    });
+
     test('空查询返回目录前 N 辆', () {
-      expect(lookupBikes('', limit: 4).length, 4);
+      expect(lookupBikes('', limit: 4).length, 1);
       expect(lookupBikes('  ', limit: 4).first.id, allBikes.first.id);
     });
 
     test('品牌 / 型号 / 类别可命中', () {
-      expect(lookupBikes('Trek').first.brand, contains('Trek'));
-      expect(lookupBikes('Emonda').first.model, contains('Emonda'));
-      expect(lookupBikes('山地车').first.category, '山地车');
+      expect(lookupBikes('VOOK').first.brand, 'VOOK');
+      expect(lookupBikes('ONE').first.model, 'ONE');
+      expect(lookupBikes('公路车').first.category, '公路车');
     });
 
-    test('无结果时回退展示全部，而不是给一个空页面', () {
-      final r = lookupBikes('zzzz-not-exist', limit: 3);
-      expect(r.length, 3);
-      expect(r.first.id, allBikes.first.id);
+    test('无结果返回空，交给 UI 引导联网查或手填', () {
+      expect(lookupBikes('Trek'), isEmpty);
+      expect(lookupBikes('zzzz-not-exist', limit: 3), isEmpty);
     });
 
     test('findBikeById', () {
@@ -189,8 +212,13 @@ void main() {
       expect(cat('电动自行车'), '电动助力');
       expect(cat('火星车'), '其他');
       for (final c in [
-        '公路车', '山地车', '电动助力', '智能骑行',
-        'gravel 碎石车', '童车', '其他'
+        '公路车',
+        '山地车',
+        '电动助力',
+        '智能骑行',
+        'gravel 碎石车',
+        '童车',
+        '其他'
       ]) {
         expect(kLookupCategories.contains(cat(c)), isTrue);
       }
@@ -233,8 +261,8 @@ void main() {
     });
 
     test('配置 JSON 往返', () {
-      const c = LookupConfig(
-          baseUrl: 'https://x/v1', model: 'm', apiKey: 'sk-1');
+      const c =
+          LookupConfig(baseUrl: 'https://x/v1', model: 'm', apiKey: 'sk-1');
       final restored = LookupConfig.fromJson(c.toJson());
       expect(restored.baseUrl, c.baseUrl);
       expect(restored.apiKey, c.apiKey);
@@ -250,7 +278,7 @@ void main() {
     });
   });
 
-  group('按里程保养（自行车规则）', () {
+  group('部件保养项（本地里程摊分）', () {
     test('规则只含人力自行车项目', () {
       expect(kMaintenanceRules.length, 5);
       for (final r in kMaintenanceRules) {
@@ -259,44 +287,163 @@ void main() {
         expect(r.name.contains('固件'), isFalse);
         expect(r.name.contains('电机'), isFalse);
       }
+      final defaults = defaultMaintenanceItems('bike');
+      expect(defaults, hasLength(5));
+      expect(defaults.first.id, 'bike|chain');
+      expect(defaults.every((i) => i.km == 0), isTrue);
     });
 
-    test('整周期边界同样是「严格下一个」，不会出现 0 km 剩余', () {
-      final list = maintenanceStatuses(200, 'bike', <String, int>{});
-      final chain = list.first;
-      expect(chain.rule.intervalKm, 200);
-      expect(chain.nextKm, 400);
-      expect(chain.remaining, 200);
-      expect(chain.neverDone, isTrue);
-      for (var km = 0; km <= 6000; km += 37) {
-        for (final st in maintenanceStatuses(km, 'bike', <String, int>{})) {
-          expect(st.remaining, greaterThan(0));
-          expect(st.remaining, lessThanOrEqualTo(st.rule.intervalKm));
-        }
-      }
+    test('记一次骑行只摊到这辆车的所有项目', () {
+      var items = [
+        ...defaultMaintenanceItems('a'),
+        ...defaultMaintenanceItems('b'),
+      ];
+      items = addRideKmToItems(items, 'a', 120);
+      expect(items.where((i) => i.bikeId == 'a').every((i) => i.km == 120),
+          isTrue);
+      expect(
+          items.where((i) => i.bikeId == 'b').every((i) => i.km == 0), isTrue);
+      items = addRideKmToItems(items, 'a', 80);
+      expect(items.first.km, 200);
+      expect(items.first.overdue, isTrue, reason: '达到阈值即到期');
+      expect(items.first.remainingDisplay, 0);
     });
 
-    test('标记已保养后从当前里程重新计', () {
-      final lastDone = <String, int>{'bike|chain': 1000};
-      final st = maintenanceStatuses(1230, 'bike', lastDone).first;
-      expect(st.doneAtKm, 1000);
-      expect(st.nextKm, 1400);
-      expect(st.remaining, 170);
-      expect(st.neverDone, isFalse);
+    test('旧版完成里程折算为新项目已跑公里', () {
+      final items = defaultMaintenanceItems(
+        'bike',
+        legacyLastDone: {'bike|chain': 1000},
+        bikeOdoKm: 1230,
+      );
+      expect(items.first.km, 230);
+      expect(items.first.remaining, -30);
+      expect(items.first.state, 'overdue');
+      // 里程被改小时不产生负的已跑公里
+      final shrunk = defaultMaintenanceItems(
+        'bike',
+        legacyLastDone: {'bike|chain': 5000},
+        bikeOdoKm: 120,
+      );
+      expect(shrunk.first.km, 0);
     });
 
-    test('里程被改小也不会算出负数或崩掉', () {
-      final lastDone = <String, int>{'bike|chain': 5000};
-      final st = maintenanceStatuses(120, 'bike', lastDone).first;
-      expect(st.remaining, greaterThan(0));
-      expect(st.remaining, lessThanOrEqualTo(200));
-    });
-
-    test('临近下次保养时 dueSoon 为真', () {
-      final st = maintenanceStatuses(190, 'bike', <String, int>{}).first;
-      expect(st.dueSoon, isTrue);
-      final far = maintenanceStatuses(10, 'bike', <String, int>{}).first;
+    test('临近阈值与最该保养项', () {
+      final soon = defaultMaintenanceItems('bike').first.copyWith(km: 190);
+      expect(soon.dueSoon, isTrue);
+      expect(soon.overdue, isFalse);
+      expect(soon.remainingDisplay, 10);
+      expect(soon.progress, closeTo(0.95, 0.001));
+      final far = defaultMaintenanceItems('bike').first.copyWith(km: 10);
       expect(far.dueSoon, isFalse);
+      final next = nextMaintenanceDue([far, soon]);
+      expect(next?.name, soon.name);
+      expect(pendingMaintenanceCount([far, soon]), 1);
+    });
+
+    test('双周期：天数先到就算到期，即使里程远没到', () {
+      final now = DateTime(2026, 11, 22);
+      // 链条 200km / 90 天：只跑了 10km，但距上次保养已 91 天。
+      final item = defaultMaintenanceItems('bike').first.copyWith(
+            km: 10,
+            lastDoneAt: DateTime(2026, 8, 22).millisecondsSinceEpoch,
+          );
+      final st = maintenanceStatus(item, now);
+      expect(st.overdue, isTrue, reason: '时间轴先撞线');
+      expect(st.hint, '已到期');
+      expect(st.progress, 1.0);
+      // 里程轴还有大把余量，但状态由时间轴决定
+      expect(item.remaining, 190);
+    });
+
+    test('双周期：里程先到就算到期，即使天数没到', () {
+      final now = DateTime(2026, 11, 22);
+      final item = defaultMaintenanceItems('bike').first.copyWith(
+            km: 205,
+            lastDoneAt: DateTime(2026, 11, 20).millisecondsSinceEpoch,
+          );
+      final st = maintenanceStatus(item, now);
+      expect(st.overdue, isTrue);
+      expect(st.hint, '已到期');
+      expect(maintenanceStatus(item, now).remainingDays, isA<int>());
+    });
+
+    test('双周期：谁更接近阈值就显示谁的剩余', () {
+      final now = DateTime(2026, 11, 22);
+      // 里程剩 10/200（5%），时间剩 3/90（约 3.3%）→ 时间轴更紧急
+      final timeWins = defaultMaintenanceItems('bike').first.copyWith(
+            km: 190,
+            lastDoneAt: DateTime(2026, 8, 27).millisecondsSinceEpoch,
+          );
+      expect(maintenanceStatus(timeWins, now).hint, '剩 3 天');
+      // 里程剩 2/200（1%），时间剩 40/90 → 里程轴更紧急
+      final kmWins = defaultMaintenanceItems('bike').first.copyWith(
+            km: 198,
+            lastDoneAt: DateTime(2026, 10, 13).millisecondsSinceEpoch,
+          );
+      expect(maintenanceStatus(kmWins, now).hint, '剩 2 km');
+    });
+
+    test('时间阈值或起点为 0 时退化为纯里程判定（旧数据兼容）', () {
+      final now = DateTime(2026, 11, 22);
+      final legacy = defaultMaintenanceItems('bike')
+          .first
+          .copyWith(km: 10, intervalDays: 0, lastDoneAt: 0);
+      final st = maintenanceStatus(legacy, now);
+      expect(st.overdue, isFalse);
+      expect(st.dueSoon, isFalse);
+      expect(st.hint, '剩 190 km');
+    });
+
+    test('临近判定覆盖时间轴：剩 20% 天数也算临近', () {
+      final now = DateTime(2026, 11, 22);
+      // 90 天阈值，已过 73 天 → 剩 17 天（< 18 = 20%）算临近
+      final item = defaultMaintenanceItems('bike').first.copyWith(
+            km: 0,
+            lastDoneAt: DateTime(2026, 9, 10).millisecondsSinceEpoch,
+          );
+      final st = maintenanceStatus(item, now);
+      expect(st.overdue, isFalse);
+      expect(st.dueSoon, isTrue);
+      expect(pendingMaintenanceCount([item], now: now), 1);
+    });
+
+    test('到期优先于临近排序，且进度更满者靠前', () {
+      final now = DateTime(2026, 11, 22);
+      final template = defaultMaintenanceItems('bike').first;
+      final overdue = template.copyWith(
+        km: 0,
+        lastDoneAt: DateTime(2026, 8, 1).millisecondsSinceEpoch,
+      );
+      final soon = MaintenanceItem(
+        id: 'bike|soon',
+        bikeId: template.bikeId,
+        name: template.name,
+        tip: template.tip,
+        intervalKm: template.intervalKm,
+        intervalDays: template.intervalDays,
+        km: 195,
+        lastDoneAt: DateTime(2026, 11, 22).millisecondsSinceEpoch,
+      );
+      final ok = MaintenanceItem(
+        id: 'bike|ok',
+        bikeId: template.bikeId,
+        name: template.name,
+        tip: template.tip,
+        intervalKm: template.intervalKm,
+        intervalDays: template.intervalDays,
+        km: 5,
+        lastDoneAt: DateTime(2026, 11, 22).millisecondsSinceEpoch,
+      );
+      expect(nextMaintenanceDue([ok, soon, overdue], now: now)?.id, overdue.id);
+    });
+
+    test('标记完成后只清零当前项', () {
+      final a = defaultMaintenanceItems('bike').first.copyWith(km: 180);
+      final b = defaultMaintenanceItems('bike')[1].copyWith(km: 300);
+      final reset = a.copyWith(km: 0);
+      expect(reset.neverDone, isTrue);
+      expect(reset.km, 0);
+      expect(b.km, 300);
     });
   });
 
@@ -343,6 +490,41 @@ void main() {
       expect(RideStore.recent(sorted, bikeId: 'b').single.km, 30);
     });
 
+    test('monthlyKm 按月升序聚合，跨年与车过滤正确', () {
+      final data = <RideEntry>[
+        RideEntry(
+            bikeId: 'a',
+            km: 10,
+            millis: DateTime(2026, 11, 3).millisecondsSinceEpoch),
+        RideEntry(
+            bikeId: 'a',
+            km: 25,
+            millis: DateTime(2026, 11, 18).millisecondsSinceEpoch),
+        RideEntry(
+            bikeId: 'b',
+            km: 30,
+            millis: DateTime(2026, 10, 20).millisecondsSinceEpoch),
+        RideEntry(
+            bikeId: 'a',
+            km: 8,
+            millis: DateTime(2025, 12, 5).millisecondsSinceEpoch),
+      ];
+      final now = DateTime(2026, 11, 22);
+      final all = RideStore.monthlyKm(data, now, months: 3);
+      expect(all.length, 3);
+      expect(all.map((m) => m.month.month), [9, 10, 11]); // 升序，都在窗口内
+      expect(all.last.km, 35); // 11 月：10+25
+      expect(all[1].km, 30); // 10 月只有 b
+      // 跨年：窗口拉到 12 个月时才覆盖去年 12 月
+      final year = RideStore.monthlyKm(data, now, months: 12);
+      expect(year.first.month.year, 2025);
+      expect(year.first.month.month, 12);
+      expect(year.first.km, 8);
+      final onlyA = RideStore.monthlyKm(data, now, months: 3, bikeIds: {'a'});
+      expect(onlyA[1].km, 0); // 10 月只有 b，过滤后归零
+      expect(onlyA.last.km, 35);
+    });
+
     test('JSON 往返与坏记录容错', () {
       final e = RideEntry.fromJson(entries.first.toJson());
       expect(e.bikeId, 'a');
@@ -351,5 +533,27 @@ void main() {
       expect(bad.km, 0);
       expect(bad.bikeId, isEmpty);
     });
+  });
+
+  test('本月花费只统计本月且不做车辆过滤（调用方先 forBikes）', () {
+    final now = DateTime(2026, 11, 22);
+    final rows = [
+      RideEntry(
+          bikeId: 'a',
+          km: 10,
+          millis: DateTime(2026, 11, 3).millisecondsSinceEpoch,
+          costYuan: 12.5),
+      RideEntry(
+          bikeId: 'b',
+          km: 20,
+          millis: DateTime(2026, 10, 20).millisecondsSinceEpoch,
+          costYuan: 99),
+      RideEntry(
+          bikeId: 'a',
+          km: 8,
+          millis: DateTime(2025, 12, 5).millisecondsSinceEpoch,
+          costYuan: 7),
+    ];
+    expect(RideStore.monthCost(rows, now), 12.5);
   });
 }

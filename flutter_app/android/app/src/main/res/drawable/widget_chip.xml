@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 类别小标签背景：半透明白圆角胶囊 -->
+<!-- 类别标签：深底上的低对比芯片。极简布局中已 gone，保留给兼容旧布局使用。 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <solid android:color="#5CFFFFFF" />
-    <corners android:radius="10dp" />
+    <corners android:radius="8dp" />
+    <solid android:color="#262B27" />
+    <stroke
+        android:width="1dp"
+        android:color="#34393D" />
 </shape>

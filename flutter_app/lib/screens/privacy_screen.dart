@@ -62,7 +62,7 @@ class PrivacyScreen extends StatelessWidget {
           Center(
             child: Text(
               '自行车车库 · 数据留在你自己的手机上',
-              style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+              style: TextStyle(fontSize: AppTheme.fsMeta, color: AppTheme.textSecondary),
             ),
           ),
           SizedBox(height: 24),
@@ -89,7 +89,7 @@ class _Section extends StatelessWidget {
             Text(title, style: AppTheme.sectionTitle),
             const SizedBox(height: 8),
             Text(body,
-                style: const TextStyle(fontSize: 13, height: 1.6)),
+                style: const TextStyle(fontSize: AppTheme.fsMeta, height: 1.6)),
           ],
         ),
       ),

@@ -1,16 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 进度刻度：深底轨道 #34343D（App inkLine），填充亮蓝 #4DA3FF（App primary）。 -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:id="@android:id/background">
         <shape android:shape="rectangle">
             <corners android:radius="3dp" />
-            <solid android:color="#CFE6F5" />
+            <solid android:color="#34343D" />
         </shape>
     </item>
     <item android:id="@android:id/progress">
         <clip>
             <shape android:shape="rectangle">
                 <corners android:radius="3dp" />
-                <solid android:color="#33A6E8" />
+                <solid android:color="#4DA3FF" />
             </shape>
         </clip>
     </item>

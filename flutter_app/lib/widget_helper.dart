@@ -1,8 +1,11 @@
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:home_widget/home_widget.dart';
 import 'bike_placeholder.dart';
+import 'image_lift.dart';
+import 'maintenance.dart';
 import 'models.dart';
 import 'odo_goal.dart';
 
@@ -13,6 +16,14 @@ const List<String> kWidgetReceivers = <String>[
   'BikeWidgetReceiver', // 标准版 4x2
   'BikeWidgetReceiverSmall', // 紧凑版 2x2
 ];
+
+/// 内置车的图片走 Android 静态透明资源，不经过离屏渲染。
+/// 这样浅色玻璃组件不会踩到渲染产物的白底，也省掉每次解码开销。
+const String kBuiltInWidgetImage = 'assets/bikes/vook_one_widget.png';
+
+bool isBuiltInWidgetImage(String? image) =>
+    image == kBuiltInWidgetImage ||
+    image == 'assets/bikes/vook_one_cutout.png';
 
 Future<void> initHomeWidget() async {
   try {
@@ -80,8 +91,13 @@ Future<Size?> _decodeImageSize(String path) async {
 /// （repaintBoundary 尺寸为 0，报 "Invalid image dimensions"），
 /// 因此失败后延迟重试一次。
 Future<String?> _renderBikeImage(Bike bike) async {
-  final image = bike.image;
-  if (image == null || image.isEmpty) return null;
+  final sourceImage = bike.image;
+  if (sourceImage == null || sourceImage.isEmpty) return null;
+  // 内置车直接用 Android 的 widget_bike_light.png，不渲染。
+  if (isBuiltInWidgetImage(sourceImage)) return null;
+
+  // 用户上传的照片按原样渲染；浅色卡片会把照片自带白底自然融进背景。
+  final image = sourceImage;
 
   // 命中缓存：源图未变则直接复用上次渲染结果
   final cached = _renderCache[bike.id];
@@ -102,11 +118,19 @@ Future<String?> _renderBikeImage(Bike bike) async {
     }
   }
 
+  // 渲染前先解码 + 自适应提亮，得到可直接同步绘制的 ui.Image。
+  // 离屏渲染不等待 FutureBuilder，必须把异步工作提前做完。
+  final lifted = await loadLiftedImage(image);
+
   String? rendered;
   for (var attempt = 1; attempt <= 2; attempt++) {
     try {
       rendered = await HomeWidget.renderFlutterWidget(
-        BikeImageWidget(bike: bike, fit: BoxFit.contain),
+        BikeImageWidget(
+          bike: bike,
+          fit: BoxFit.contain,
+          overrideImage: lifted,
+        ),
         key: 'bike_image',
         logicalSize: logicalSize,
         pixelRatio: 1,
@@ -121,39 +145,95 @@ Future<String?> _renderBikeImage(Bike bike) async {
       await Future.delayed(const Duration(seconds: 2));
     }
   }
-  _renderCache[bike.id] = _RenderCacheEntry(source: image, renderedPath: rendered);
+  _renderCache[bike.id] =
+      _RenderCacheEntry(source: image, renderedPath: rendered);
   return rendered;
 }
 
+/// 组装要写入桌面组件的数据。纯函数、可单测——把「算什么」与「怎么跨平台写」
+/// 分开：这里只产出键值对，[updateBikeWidget] 负责通过插件落到原生。
+///
+/// [imagePath] 为本次渲染结果；为 null 且车本身无图时写空串清掉旧图，
+/// 为 null 但车有图时则不写入该键，保留上次渲染图（见下方调用处）。
+Map<String, String> buildWidgetData(
+  Bike bike, {
+  String? imagePath,
+  MaintenanceItem? nextService,
+}) {
+  // 目标与百分比都由 Dart 单点算好（odo_goal.dart 的 odoProgress），
+  // Kotlin 只负责把百分比画到 ProgressBar，不再自己算 odo/goal 比例。
+  // 两端共用同一份语义：本周期（上一个整千 → 下一个整千）的完成度。
+  final odo = odoProgress(bike.odometerKm);
+  final data = <String, String>{
+    'bike_name': bike.displayName,
+    'bike_category': bike.category,
+    'bike_location': bike.location,
+    'bike_odo_km': '${bike.odometerKm}',
+    'bike_odo_goal': '${odo.goal}',
+    'bike_odo_progress': '${odo.percent}',
+    'widget_bike_id': bike.id,
+    // Kotlin 据此选择静态透明车身图（内置车）或渲染图（用户上传）
+    'widget_bike_builtin': isBuiltInWidgetImage(bike.image) ? '1' : '0',
+  };
+  if (nextService != null) {
+    final st = nextService.statusNow();
+    data
+      ..['next_service_name'] = nextService.name
+      ..['next_service_remaining'] = '${nextService.remainingDisplay}'
+      // 双周期提示：时间轴先到时显示「剩 N 天」，里程轴先到显示「剩 N km」
+      ..['next_service_hint'] = st.hint
+      ..['next_service_state'] = st.state
+      ..['next_service_progress'] = (st.progress * 100).round().toString();
+  } else {
+    // 没有保养项时清空，避免组件残留上一辆车的提醒
+    data
+      ..['next_service_name'] = ''
+      ..['next_service_remaining'] = ''
+      ..['next_service_hint'] = ''
+      ..['next_service_state'] = ''
+      ..['next_service_progress'] = '';
+  }
+  return data;
+}
+
 /// 把某辆车推送到桌面小组件（图片离线渲染，数据保存在手机本地）
-Future<void> updateBikeWidget(Bike bike) async {
-  String? imagePath;
-  try {
-    // 渲染车辆图（支持内置透明抠图 / 用户上传的本地照片），
-    // 透明底的车直接浮在组件卡片背景上（带烘焙好的落地投影，
-    // 见 assets/bikes/vook_one_widget.png）。
-    imagePath = await _renderBikeImage(bike);
-  } catch (e) {
+Future<void> updateBikeWidget(
+  Bike bike, {
+  List<MaintenanceItem>? maintenanceItems,
+}) async {
+  // 浏览器测试模式没有桌面组件，连离屏渲染都不要尝试（插件会报错并拖慢 2 秒）。
+  if (kIsWeb) return;
+    final builtin = isBuiltInWidgetImage(bike.image);
+    String? imagePath;
+    try {
+      // 浅色玻璃组件：内置车用 Android 静态透明车身图（深蓝灰），
+      // 不走离屏渲染，彻底避开渲染产物可能带白底的问题；
+      // 用户上传的照片按原样渲染，白底会和浅卡自然融合。
+      imagePath = await _renderBikeImage(bike);
+    } catch (e) {
     debugPrint('渲染桌面组件图片失败: $e');
   }
 
   try {
-    await HomeWidget.saveWidgetData('bike_name', bike.displayName);
-    await HomeWidget.saveWidgetData('bike_category', bike.category);
+    final items =
+        maintenanceItems ?? await MaintenanceItemStore.loadForBike(bike.id);
+    final data = buildWidgetData(
+      bike,
+      nextService: nextMaintenanceDue(items, now: DateTime.now()),
+    );
+    for (final entry in data.entries) {
+      await HomeWidget.saveWidgetData(entry.key, entry.value);
+    }
     // 渲染失败时不要把 bike_image 覆盖成空：保留上次的渲染图，
     // 组件上旧车图仍可显示（图只在真正有新渲染结果时才更新）
     final hadImage = bike.image != null && bike.image!.isNotEmpty;
-    if (imagePath != null || !hadImage) {
+    if (builtin) {
+      // 必须清空旧渲染图路径：否则 Kotlin 会继续用上一次的 bitmap，
+      // 把本该显示的静态透明车身图盖掉。
+      await HomeWidget.saveWidgetData('bike_image', '');
+    } else if (imagePath != null || !hadImage) {
       await HomeWidget.saveWidgetData('bike_image', imagePath ?? '');
     }
-    await HomeWidget.saveWidgetData('bike_location', bike.location);
-    await HomeWidget.saveWidgetData('bike_odo_km', '${bike.odometerKm}');
-    // 进度条目标由 Dart 单点计算后一并推送，Kotlin 侧不再重复实现公式
-    await HomeWidget.saveWidgetData(
-        'bike_odo_goal', '${odoGoal(bike.odometerKm)}');
-    // 记录当前组件车 id：用于启动时判断是否需要自动推送默认车，
-    // 以及"我的"页面正确显示"桌面组件中"
-    await HomeWidget.saveWidgetData('widget_bike_id', bike.id);
 
     // 两个尺寸的组件都要刷新，各自是独立的 Provider
     for (final receiver in kWidgetReceivers) {

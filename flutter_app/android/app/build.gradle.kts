@@ -17,11 +17,15 @@ if (keystorePropertiesFile.exists()) {
 
 android {
     namespace = "com.feige.bikegarage"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications 23 要求 compileSdk 37 + core library desugaring。
+    // 本机已装 platform 37；targetSdk 仍跟随 Flutter 模板，不盲目抬运行时行为。
+    compileSdk = 37
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // flutter_local_notifications 23 引入的 androidx.core 1.19 要求脱糖
+        isCoreLibraryDesugaringEnabled = true
     }
 
     defaultConfig {
@@ -64,6 +68,10 @@ android {
             )
         }
     }
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }
 
 kotlin {

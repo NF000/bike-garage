@@ -14,6 +14,7 @@ import 'backup.dart';
 import 'bike_store.dart';
 import 'maintenance.dart';
 import 'ride_store.dart';
+import 'service_log.dart';
 
 /// 导出结果：zip 文件与包内文件清单，便于 UI 显示与测试断言。
 class BackupResult {
@@ -59,6 +60,16 @@ Future<BackupResult> createBackupZip() async {
     }
 
     final now = DateTime.now();
+    final services = await ServiceLogStore.load();
+    // 人类可读明细：同一份 zip 里多放一张 CSV，直接双击就能用表格软件看。
+    // 不参与恢复判定，只作为档案 / 对账用途。
+    files[kBackupReportFile] = buildGarageReportCsv(
+      bikes: parseBackupBikes(files[kBackupBikesFile]),
+      rides: parseBackupRides(files[kBackupRidesFile]),
+      items: await MaintenanceItemStore.load(),
+      services: services,
+      now: now,
+    );
     final bytes = buildBackupArchive(files: files, images: images, now: now);
     final out = File('${docs.path}/bike_backup_${_stamp(now)}.zip');
     await out.writeAsBytes(bytes, flush: true);
@@ -158,6 +169,9 @@ Future<ImportSummary> importBackupZip(String zipPath) async {
   final localBikes = await BikeStore.load();
   final localRides = await RideStore.load();
   final localMaintenance = await MaintenanceStore.load();
+  final localServices = await ServiceLogStore.load();
+  final backupServices =
+      parseBackupServiceLog(contents.files[kBackupServiceLogFile]);
 
   final backupRides = parseBackupRides(contents.files[kBackupRidesFile]);
   final plan = planRestore(
@@ -170,6 +184,8 @@ Future<ImportSummary> importBackupZip(String zipPath) async {
         parseBackupMaintenance(contents.files[kBackupMaintenanceFile]),
     availableImages: contents.images.keys.toSet(),
     documentsPath: docs.path,
+    localServiceRecords: localServices,
+    backupServiceRecords: backupServices,
   );
 
   // 还原图片：只写计划里引用的那几张，且本地已存在同名文件就不覆盖。
@@ -202,11 +218,18 @@ Future<ImportSummary> importBackupZip(String zipPath) async {
   final ridesToAdd = plan.rideIndexes.map((i) => backupRides[i]).toList();
   await RideStore.mergeFrom(ridesToAdd);
   await MaintenanceStore.mergeFrom(plan.maintenance);
+  // 新版保养项独立文件：旧包没有就返回空，不影响兼容。
+  final itemsAdded = await MaintenanceItemStore.mergeFrom(
+    parseBackupMaintenanceItems(contents.files[kBackupMaintenanceItemsFile]),
+  );
+  final servicesAdded = await ServiceLogStore.mergeFrom(plan.serviceRecords);
 
   return ImportSummary(
     bikesAdded: plan.bikesAdded,
     ridesAdded: plan.ridesAdded,
     maintenanceAdded: plan.maintenanceAdded,
+    maintenanceItemsAdded: itemsAdded,
+    serviceRecordsAdded: servicesAdded,
     imagesRestored: imagesRestored,
   );
 }

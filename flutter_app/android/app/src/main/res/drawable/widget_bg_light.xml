@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 浅色玻璃组件：浅蓝渐变底 + 细描边 + 20dp 圆角（九号式中等圆角）。
+     银灰车身带落地阴影浮在卡上，蓝进度是唯一强调色。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <corners android:radius="20dp" />
+    <gradient
+        android:angle="270"
+        android:endColor="#DCEAF8"
+        android:startColor="#F4F8FD"
+        android:type="linear" />
+    <stroke
+        android:width="0.5dp"
+        android:color="#CEDDF0" />
+</shape>

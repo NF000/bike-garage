@@ -7,8 +7,8 @@
 ```mermaid
 flowchart TB
     subgraph App["Flutter App（进程内）"]
-        UI["双 Tab UI\n首页 / 我的 / 详情 / 编辑 / 统计 / 设置"]
-        Catalog["local_data.dart\n内置 9 款车型 + 模糊搜索"]
+        UI["双 Tab UI\n首页=我的车辆概览 / 我的车库=管理 / 详情 / 编辑 / 统计 / 设置"]
+        Catalog["local_data.dart\n仅 demoBike（VOOK ONE）+ 模糊搜索"]
         Lookup["bike_lookup.dart\n车型查询 + 结构化解析容错"]
         Config["lookup_config.dart\n服务地址 / 密钥（本机文件）"]
         Store["bike_store.dart\nmy_bikes.json（原子写 / 容错）"]
@@ -63,16 +63,22 @@ flowchart TB
 
 | 层 | 技术 | 关键文件 | 职责 |
 |----|------|----------|------|
-| UI | Flutter / Material 3 | `lib/main.dart`、`lib/screens/` | 双 Tab 导航、搜索、车库管理、编辑、统计、设置、深链路由 |
-| 车型目录 | 纯 Dart 常量 | `lib/local_data.dart` | 内置车型 + 本地模糊匹配（品牌 / 型号 / 类别打分排序） |
-| 联网查询 | `dart:io` HttpClient | `lib/bike_lookup.dart` | 调 OpenAI 兼容 `/chat/completions`；超时/HTTP/JSON 错误中文化；结果收敛到类别白名单 |
+| UI | Flutter / Material 3 dark + flutter_animate + lucide | `lib/main.dart`、`lib/screens/` | 九号式深色视觉：近纯黑底 + 深灰卡片 + 大数字 hero + 圆形功能钮 + 扁平 Tab；双 Tab 导航、车库管理、编辑、统计、设置、深链路由；`theme.dart` 集中 token，页面零逐页硬编码 |
+| 路由 | go_router 18 | `lib/main.dart` 的 `createAppRouter()` | 全量具名路由：`/` 首页、`/garage` 车库（StatefulShellRoute 双分支）、`/detail/:id`、`/add-bike`、`/bike/:id/edit`、`/stats`、`/settings`、`/settings/privacy`；深链只传 id；组件圆钮带 `?action=ride\|service` 白名单，详情页首帧触发对应交互 |
+| 状态 | flutter_riverpod 3 | `lib/providers.dart` | 全量迁移：页面只读 provider（`bikes`/`rides`/`maintenance`/`maintenanceItems`/`widgetBikeId`/`lookupConfig`/`bikeById`），只写 `appActionsProvider`；两条版本号驱动自动刷新，无回调、无 ValueKey 重建 |
+| 车型目录 | 纯 Dart 常量 | `lib/local_data.dart` | 仅保留 `demoBike`（VOOK ONE），本地模糊匹配用于添加页预填与详情页兜底；无匹配返回空，由 UI 引导联网查 / 手填，不在首页展示 |
+| 联网查询 | `dart:io` HttpClient | `lib/bike_lookup.dart` | 调 OpenAI 兼容 `/chat/completions`；超时/HTTP/JSON 错误中文化；结果收敛到类别白名单；仅 HTTPS + 拒重定向防密钥外泄 |
+| AI 骑行建议 | dio | `lib/ai_advice.dart`、`lib/widgets/ride_advice_card.dart` | 复用同一份配置，dio 发建议请求；仅 HTTPS、禁跟随重定向、输入只传聚合数字；无配置/失败走 `localRideAdvice()` 本地兜底 |
 | 查询配置 | 本地 JSON 文件 | `lib/lookup_config.dart` | 服务地址、模型名、密钥只存手机私有目录，不进代码与 APK |
 | 持久化 | JSON + 文件 | `lib/bike_store.dart` | 原子写、单条坏记录跳过、损坏备份、图片导入与孤儿清理 |
-| 备份导出 / 导入 | zip + 系统分享 | `lib/backup.dart`、`lib/backup_io.dart` | 纯逻辑（打包/解包/合并计划）与 IO（读写/分享/选择器）分层；密钥白名单不进包；合并不覆盖；体积上限；真文件往返测试 |
-| 骑行 / 保养 | 纯 Dart + JSON | `lib/ride_store.dart`、`lib/maintenance.dart`、`lib/ride_actions.dart` | 骑行日志、按里程保养规则、里程累加与组件刷新 |
-| 组件桥 | `home_widget` 0.7.0+1 | `lib/widget_helper.dart` | 按真实宽高比离屏渲染车图、写 SharedPreferences、刷新两个 Provider |
-| 进度语义 | 纯 Dart | `lib/odo_goal.dart` | 唯一的进度条目标公式，Dart → 原生单向传递 |
-| 桌面组件 | Kotlin AppWidgetProvider + RemoteViews | `BikeWidgetReceiver.kt`、`res/layout/*.xml` | 读数据填控件、设置进度条、绑定点击深链 |
+| 备份导出 / 导入 | zip + 系统分享 | `lib/backup.dart`、`lib/backup_io.dart` | 纯逻辑与 IO 分层；密钥白名单不进包；合并不覆盖；体积上限；新增 `garage_report.csv` 人类可读明细与 `maintenance_items.json` 恢复；真文件往返测试 |
+| 骑行 / 保养 | 纯 Dart + JSON | `lib/ride_store.dart`、`lib/maintenance.dart`、`lib/ride_actions.dart` | 骑行日志含花费；部件保养项各自持有已跑公里 + 里程阈值与上次保养时间 + 天数阈值；`maintenanceStatus(it, now)` 单点算双轴「谁先到算谁」，一次骑行里程只摊到该车所有项目，组件/首页/详情/通知共用同一判定 |
+| 到期通知 | flutter_local_notifications + workmanager | `lib/notification_content.dart`、`lib/notification_service.dart` | 纯逻辑（聚合文案 / 稳定哈希 / 指纹去重）与 IO 分层；每日后台读本地 JSON 判定到期，Android 13+ 运行时授权；通知 payload 只带车 id，点击走 go_router 深链 |
+| 车库读写编排 | 纯 Dart（不依赖 BuildContext） | `lib/garage_actions.dart` | 加入车库去重、删车时组件回退、保存后孤儿图清理与按条件刷组件、表单构车；从各 Screen 抽出，可单测 |
+| 组件桥 | `home_widget` 0.9.2+1 | `lib/widget_helper.dart` | 按真实宽高比离屏渲染车图、写 SharedPreferences、刷新两个 Provider；`buildWidgetData` 为纯函数，数据组装可单测 |
+| 进度语义 | 纯 Dart | `lib/odo_goal.dart` | 唯一的进度语义来源：`odoProgress()` 一次给出目标 / 周期起点 / 比例 / 剩余。App hero 吃 `fraction`，原生组件吃 `percent`（经 `bike_odo_progress`），两端都不自己算百分比 |
+| 异步渲染判据 | 纯 Dart | `lib/async_ui.dart` | `isFirstLoad` / `firstLoadPending`：页面整页门禁只看有没有值、有没有错，不看 `isLoading`，避免写操作引发的重算把整页刷成骨架 |
+| 桌面组件 | Kotlin AppWidgetProvider + RemoteViews | `BikeWidgetReceiver.kt`、`res/layout/*.xml` | 浅蓝白玻璃卡：读数据填控件、亮蓝进度、车辆图、3 个圆钮各带 action 深链；内置白车离屏渲染时替换为带轮廓的浅底专用图 |
 | 历史原型 | Python FastAPI | `archive/backend-fastapi/` | 早期联网搜图 Demo，**当前 App 不引用** |
 
 ## 关键数据流
@@ -81,13 +87,13 @@ flowchart TB
 
 1. 用户编辑车辆 → `BikeStore.add()` 原子写 `my_bikes.json`，上传图片落到 `bike_images/`。
 2. 点「设为桌面组件」→ `updateBikeWidget()` 先按图片真实宽高比离屏渲染成 PNG
-   （冷启动画布未就绪时延迟重试），再把车型、类别、位置、里程、进度目标和渲染图路径
-   写入 HomeWidget 的 SharedPreferences。
+   （冷启动画布未就绪时延迟重试），再把车型、类别、位置、里程、里程进度目标、
+   下次保养名称/剩余/状态/刻度和渲染图路径写入 HomeWidget 的 SharedPreferences。
 3. 对 `BikeWidgetReceiver` 和 `BikeWidgetReceiverSmall` **逐个**调用 `updateWidget`
    ——两个尺寸是独立 Provider，漏一个就会留旧数据。
 4. 原生 `onUpdate` 读 SharedPreferences 填 RemoteViews；点击整卡通过
    `HomeWidgetLaunchIntent` 带 `bikeapp://detail/<id>` 拉起 App。
-5. `main.dart` 监听冷启动与运行中两种深链事件，优先从车库取最新数据打开详情页。
+5. `main.dart` 监听冷启动与运行中两种深链事件，校验后 `go('/detail/<id>')`；详情页由 `bikeByIdProvider` 优先取车库版本、回退内置目录，深链与列表点击完全同构。
 
 **联网查车型参数（可选链路）**
 
@@ -101,8 +107,8 @@ flowchart TB
 
 **记一次骑行 → 进度条动起来**
 
-`logRide()` 弹窗收公里数 → `Bike.copyWith(odometerKm: old + n)` 写回车库 →
-`RideStore.add()` 追加一条骑行日志 → 若该车正在组件上则 `updateBikeWidget()` 立即刷新。
+`askRideKm()` 弹窗收公里数 → `AppActions.logRide()` 调纯编排 `recordRide()`：
+`Bike.copyWith(odometerKm: old + n)` 写回车库 → `RideStore.add()` 追加日志 → 若该车正在组件上则 `updateBikeWidget()` 立即刷新 → 统一 bump 让各页面自动重取。
 保养提醒由 `maintenance.dart` 按「严格下一个周期」推算，点「已保养」把当前里程记为新基线。
 
 **导出 → 导入备份（换机不丢数据）**
@@ -128,8 +134,24 @@ flowchart TB
 - **双 Provider 而非单 Provider 自适应**：两个尺寸各有独立布局与 receiver，逻辑共用一个基类，
   刷新时必须循环通知两次。
 - **公式单点化**：里程碑目标只在 `odo_goal.dart` 定义，避免 Dart 与 Kotlin 各写一份后行为漂移。
+  进度**百分比**同样单点：`odoProgress()` 的 `fraction` 给 App hero，`percent` 推给原生 ProgressBar。
+  语义定为「本周期完成度」（上一个整千 → 下一个整千，跨整千重置）——早期 Kotlin 用
+  `odometerKm / goal`，比例永远在 83%~100% 之间，「快到整千」和「刚过整千」看起来一样；
+  统一后两端同源，`bike_odo_progress` 缺失时按旧口径回退，兼容升级前的数据。
+- **整页门禁只看 hasValue**：写操作 bump 版本号会让所有 provider 重算，重算期间
+  `isLoading` 变回 true 而旧值仍保留。页面若用 `isLoading` 做整页骨架，每次记骑行 /
+  标记保养都会整页闪一下并丢滚动位置，因此统一用 `async_ui.dart` 的
+  `isFirstLoad` / `firstLoadPending`；这条前提（重算保留旧值）由
+  `test/async_ui_test.dart` 钉住，升级 Riverpod 后若行为变化会立刻报错。
+- **绑定版本号独立于车库版本号**：`widgetBindingRevisionProvider` 只服务
+  「设为桌面组件」这一个动作。绑定只改原生 SharedPreferences，不属于车库数据，
+  混用 `garageRevision` 会让车库 / 骑行 / 保养全部无谓重算。
 - **备份分层**：`backup.dart` 纯函数（可单测、无 IO）与 `backup_io.dart`（文件 / 插件）
   分离，不可逆的合并操作先算计划再落盘；密钥防御做在纯函数白名单，调用方误传也不泄漏。
+- **编排与 UI 分离**：加入/删除车库、保存后收尾（孤儿图清理、按条件刷组件）等规则收进
+  `garage_actions.dart`，不依赖 BuildContext，UI 只管输入、反馈与导航——同一套逻辑不再
+  散落在多个 Screen。组件数据组装（`buildWidgetData`）与深链解析（`parseWidgetDeepLinkId`）
+  同样提取为纯函数，使跨端链路中可确定的部分无需平台通道即可单测。
 - **双备份规则**：Android ≤11 用 `fullBackupContent`，≥12 用 `dataExtractionRules`；
   后者必须显式覆盖 `<device-transfer>`，否则换机直传会绕过旧规则带走密钥。
 - **联网只留一个出口**：不自建后端、不内置任何第三方端点；密钥留在本机，AI 结果只做建议且需人工核对。
@@ -137,5 +159,28 @@ flowchart TB
 - **R8 已开启**：早期因 androidx.work 反射类被裁导致魅族 20 启动闪退而关闭；
   现在 `proguard-rules.pro` 显式保留 WorkManager / Room / home_widget / Flutter 相关类，
   并经模拟器冷启动回归验证后再开启。
+- **Built-in Kotlin 已启用**：`gradle.properties` 设 `android.builtInKotlin=true`，由 AGP 9+
+  内置 Kotlin 编译 Kotlin 源码，插件不再以 legacy 方式 apply KGP。`home_widget` 锁 0.9.2+1
+  （AGP 9.x + built-in Kotlin 兼容）。注意 Flutter 3.47.7 的 KGP 检测是文本正则扫描插件
+  build.gradle，而插件的 `apply plugin: 'kotlin-android'` 位于 `if (!useBuiltInKotlin)` 内
+  （运行时不执行），故构建仍有一条警告，属检测器误报，不影响真实编译；彻底消除需等插件
+  或检测器更新。
+- **状态层全量迁移、底层 store 不动**：`providers.dart` provider 包装静态 store 的读，
+  `appActionsProvider` 收口所有写并统一 bump；页面里不再出现 `BikeStore.load/add`、
+  `onBikesChanged` 回调或 `ValueKey(_bikeVersion)`。两条版本号（车库 / 配置）分开，
+  改密钥不会让车库页无谓重算。Riverpod 3.x 里 Notifier 内 `invalidate` 依赖它的
+  provider 会触发 `CircularDependencyError`，所以只改 state、靠 `ref.watch` 自动重算。
+- **导航全量收编到 go_router**：所有页面跳转是具名路径，`StatefulShellRoute` 管双 Tab，
+  详情页按 `:id` 自己取数据，不再传 Bike 对象；对话框仍用 `Navigator.pop`，那是局部弹层不是页面导航。
+  `createAppRouter()` 作为工厂供测试复用，避免测试另写一份路由造成漂移。
+- **跨页一致性靠版本号而非回调**：保存/删除/导入/记账/保养都经 AppActions bump，
+  首页、车库、统计、详情、建议卡同时刷新，不再需要父页面转发 `onChanged`。
+- **AI 建议双轨且安全不倒退**：新能力用 dio，既有车型查询的 HttpClient 安全链路不迁移
+  （已验证的 HTTPS + 拒重定向防御保持原样）；两边都不内置端点/密钥、都禁跟随重定向。
+  AI 不可用时回落到 `localRideAdvice()` 纯规则，入口永远有内容、不弹错。
 - **正式包名与签名**：`applicationId = com.feige.bikegarage`，release 用独立 keystore；
   改包名会丢失旧包数据，桌面组件也需重新添加。
+- **Web 测试模式是降级运行，不是第二套产品**：条件导入的 `web_storage.dart` 只在浏览器
+  读写 localStorage，原生端链接空实现；`kIsWeb` 分支跳过通知 / WorkManager / HomeWidget /
+  原生图片 IO，UI 与业务规则仍是同一套代码。目的是在浏览器里快速点 UI，不承诺组件、
+  系统通知、备份文件与联网查车型在 Web 可用。

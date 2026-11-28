@@ -1,16 +1,17 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../bike_lookup.dart';
-import '../bike_store.dart';
+import '../garage_actions.dart';
 import '../local_data.dart';
-import '../lookup_config.dart';
 import '../models.dart';
+import '../providers.dart';
 import '../theme.dart';
-import '../widget_helper.dart';
-import 'lookup_settings_screen.dart';
 
 /// 手动配置一辆自行车：
 /// - 基础信息手动填写（品牌/型号必填）；
@@ -18,19 +19,19 @@ import 'lookup_settings_screen.dart';
 /// - 图片：从相册上传，或按品牌型号搜内置车型库预填；
 /// - 配置参数：始终可手动增删，AI 结果只做「建议」，需用户确认后写入。
 /// 传入 [initial] 时为编辑模式（预填资料，保存覆盖原记录）。
-class AddBikeScreen extends StatefulWidget {
-  final VoidCallback onSaved;
-
+/// 路由：`/add-bike` 新建，`/bike/:id/edit` 编辑（由路由层解析 initial）。
+/// 保存成功后直接 pop 回上一页；车库刷新由 appActionsProvider bump 驱动。
+class AddBikeScreen extends ConsumerStatefulWidget {
   /// 编辑模式下传入的原始车辆
   final Bike? initial;
 
-  const AddBikeScreen({required this.onSaved, this.initial, super.key});
+  const AddBikeScreen({this.initial, super.key});
 
   @override
-  State<AddBikeScreen> createState() => _AddBikeScreenState();
+  ConsumerState<AddBikeScreen> createState() => _AddBikeScreenState();
 }
 
-class _AddBikeScreenState extends State<AddBikeScreen> {
+class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
   final _formKey = GlobalKey<FormState>();
   final _brand = TextEditingController();
   final _model = TextEditingController();
@@ -107,7 +108,7 @@ class _AddBikeScreenState extends State<AddBikeScreen> {
     _specKey.dispose();
     _specValue.dispose();
     // 页面关闭且未保存：本次导入的图片都是孤儿文件，清掉
-    if (!_saved) {
+    if (!_saved && !kIsWeb) {
       for (final path in _sessionImports) {
         try {
           File(path).deleteSync();
@@ -125,16 +126,18 @@ class _AddBikeScreenState extends State<AddBikeScreen> {
         imageQuality: 88,
       );
       if (x == null) return;
-      final saved = await BikeStore.importImage(x.path);
+      final saved = await ref.read(appActionsProvider).importImage(x.path);
       _sessionImports.add(saved);
       // 会话内换图：上一张刚导入但还没保存的图立即清理
       final previous = _imagePath;
       if (previous != null &&
           _sessionImports.contains(previous) &&
           previous != saved) {
-        try {
-          File(previous).deleteSync();
-        } catch (_) {}
+        if (!kIsWeb) {
+          try {
+            File(previous).deleteSync();
+          } catch (_) {}
+        }
         _sessionImports.remove(previous);
       }
       if (!mounted) return;
@@ -165,7 +168,8 @@ class _AddBikeScreenState extends State<AddBikeScreen> {
                 shrinkWrap: true,
                 children: results
                     .map((b) => ListTile(
-                          leading: const Icon(Icons.pedal_bike),
+                          leading: const Icon(Icons.directions_bike_outlined,
+                              size: 20, color: AppTheme.textSecondary),
                           title: Text(b.displayName),
                           subtitle: Text('${b.category} · ¥${b.price}'),
                           onTap: () => Navigator.pop(ctx, b),
@@ -197,15 +201,14 @@ class _AddBikeScreenState extends State<AddBikeScreen> {
       _snack('请先填好品牌和型号，再联网查询');
       return;
     }
-    final config = await LookupConfigStore.load();
+    final config = await ref.read(lookupConfigProvider.future);
     if (!config.isReady) {
       if (!mounted) return;
       final go = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('还没配置大模型服务'),
-          content: const Text(
-              '联网查参数需要一个 OpenAI 兼容服务的地址和密钥。'
+          content: const Text('联网查参数需要一个 OpenAI 兼容服务的地址和密钥。'
               '现在去设置？设置好后回来再点一次查询。'),
           actions: [
             TextButton(
@@ -218,10 +221,7 @@ class _AddBikeScreenState extends State<AddBikeScreen> {
         ),
       );
       if (go == true && mounted) {
-        await Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const LookupSettingsScreen()),
-        );
+        context.push('/settings');
       }
       return;
     }
@@ -236,6 +236,7 @@ class _AddBikeScreenState extends State<AddBikeScreen> {
       if (!mounted) return;
       final accepted = await _showSuggestion(suggestion);
       if (accepted != true || !mounted) return;
+      var skipped = 0;
       setState(() {
         if (suggestion.brand.isNotEmpty) _brand.text = suggestion.brand;
         if (suggestion.model.isNotEmpty) _model.text = suggestion.model;
@@ -245,8 +246,15 @@ class _AddBikeScreenState extends State<AddBikeScreen> {
         if (suggestion.description.isNotEmpty) {
           _desc.text = suggestion.description;
         }
-        // 同名参数覆盖、新参数追加，用户之前手填的条目不会丢
+        // 低可信度（无来源 / 模型自评 low）的参数不自动填入，
+        // 只在预览里展示供用户对照实车手动录入，避免误采纳。
         for (final entry in suggestion.specs.entries) {
+          final fact = suggestion.facts[entry.key];
+          if (fact != null && fact.isLowFor(suggestion.usedSearch)) {
+            skipped++;
+            continue;
+          }
+          // 同名参数覆盖、新参数追加，用户之前手填的条目不会丢
           final index = _specs.indexWhere((e) => e.key == entry.key);
           if (index >= 0) {
             _specs[index] = MapEntry(entry.key, entry.value);
@@ -256,7 +264,9 @@ class _AddBikeScreenState extends State<AddBikeScreen> {
         }
         _specFromAi = true;
       });
-      _snack('已填充，请核对参数后再保存');
+      _snack(skipped > 0
+          ? '已填充，$skipped 条低可信参数未自动采用，请对照实车手动录入'
+          : '已填充，请核对');
     } on BikeLookupException catch (e) {
       _snack(e.message);
     } catch (e) {
@@ -266,8 +276,7 @@ class _AddBikeScreenState extends State<AddBikeScreen> {
     }
   }
 
-  Future<bool?> _showSuggestion(BikeSuggestion s) =>
-      showModalBottomSheet<bool>(
+  Future<bool?> _showSuggestion(BikeSuggestion s) => showModalBottomSheet<bool>(
         context: context,
         showDragHandle: true,
         isScrollControlled: true,
@@ -278,55 +287,114 @@ class _AddBikeScreenState extends State<AddBikeScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text('联网查询结果',
-                    style:
-                        TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 6),
-                const Text(
-                  '由大模型生成，参数可能与实车有出入，请核对后再保存。',
-                  style: TextStyle(fontSize: 12, color: AppTheme.accentDark),
+                const Text('查询结果',
+                    style: TextStyle(
+                        fontSize: AppTheme.fsTitle,
+                        fontWeight: FontWeight.w600)),
+                const SizedBox(height: 8),
+                Text(
+                  s.usedSearch
+                      ? '参数从 ${s.sources.length} 条公开网页资料中提取，请与实车核对'
+                      : '未联网检索，参数由模型凭记忆生成，请重点核对',
+                  style: TextStyle(
+                      fontSize: AppTheme.fsMeta,
+                      color: s.usedSearch ? AppTheme.success : AppTheme.warning),
                 ),
+                if (s.searchError.isNotEmpty && !s.usedSearch)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      '原因：${s.searchError}（到「联网查询设置」检查搜索密钥）',
+                      style: const TextStyle(
+                          fontSize: 12, color: AppTheme.warning),
+                    ),
+                  ),
+                if (s.confidence.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      '整体可信度：${_confidenceLabel(s.confidence)}',
+                      style: const TextStyle(
+                          fontSize: 12, color: AppTheme.textSecondary),
+                    ),
+                  ),
                 const SizedBox(height: 14),
                 _previewRow('类别', s.category),
                 _previewRow('年份', '${s.year}'),
                 _previewRow('参考价格', s.price > 0 ? '¥${s.price}' : '未给出'),
-                if (s.description.isNotEmpty)
-                  _previewRow('简介', s.description),
+                if (s.description.isNotEmpty) _previewRow('简介', s.description),
                 const Divider(height: 20),
                 const Text('配置参数',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+                    style: TextStyle(
+                        fontSize: AppTheme.fsBody,
+                        fontWeight: FontWeight.w600)),
                 const SizedBox(height: 6),
                 if (s.specs.isEmpty)
                   const Text('模型没有给出具体参数',
-                      style: TextStyle(fontSize: 13, color: AppTheme.textHint))
+                      style: TextStyle(
+                          fontSize: AppTheme.fsMeta, color: AppTheme.textHint))
                 else
-                  ...s.specs.entries.map((e) => Padding(
+                  ...s.specs.entries.map((e) {
+                    final fact = s.facts[e.key];
+                    final low = fact?.isLowFor(s.usedSearch) ?? false;
+                    final line = StringBuffer(e.value);
+                    if (fact != null && fact.source > 0) {
+                      line.write('  [来源 ${fact.source}]');
+                    }
+                    if (fact != null && fact.confidence.isNotEmpty) {
+                      line.write(' · ${_confidenceLabel(fact.confidence)}');
+                    }
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(
+                              width: 92,
+                              child: Text(e.key,
+                                  style: const TextStyle(
+                                      fontSize: AppTheme.fsMeta,
+                                      color: AppTheme.textSecondary))),
+                          Expanded(
+                            child: Text(line.toString(),
+                                style: TextStyle(
+                                    fontSize: AppTheme.fsMeta,
+                                    color: low
+                                        ? AppTheme.warning
+                                        : AppTheme.textPrimary)),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                if (s.sources.isNotEmpty) ...[
+                  const Divider(height: 20),
+                  const Text('资料来源（长按可复制链接）',
+                      style: TextStyle(
+                          fontSize: AppTheme.fsBody,
+                          fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 6),
+                  ...s.sources.map((src) => Padding(
                         padding: const EdgeInsets.symmetric(vertical: 3),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            SizedBox(
-                                width: 92,
-                                child: Text(e.key,
-                                    style: const TextStyle(
-                                        fontSize: 13,
-                                        color: AppTheme.textSecondary))),
-                            Expanded(
-                                child: Text(e.value,
-                                    style: const TextStyle(fontSize: 13))),
-                          ],
+                        child: SelectableText(
+                          '[${src.id}] ${src.title.isEmpty ? src.url : src.title}\n${src.url}',
+                          style: const TextStyle(
+                              fontSize: 12, color: AppTheme.textSecondary),
                         ),
                       )),
+                ],
                 const SizedBox(height: 12),
                 const Text(
-                  '不会覆盖：已上传的图片、已行驶里程、常驻位置、停车位置。',
-                  style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                  '标黄的低可信参数不会自动填入，请对照实车手动录入。'
+                  '采用后不覆盖图片、里程和位置。',
+                  style: TextStyle(
+                      fontSize: AppTheme.fsMeta, color: AppTheme.textSecondary),
                 ),
                 const SizedBox(height: 16),
                 FilledButton.icon(
                   onPressed: () => Navigator.pop(ctx, true),
                   icon: const Icon(Icons.check, size: 18),
-                  label: const Text('采用并填充'),
+                  label: const Text('采用'),
                 ),
                 TextButton(
                   onPressed: () => Navigator.pop(ctx, false),
@@ -338,6 +406,23 @@ class _AddBikeScreenState extends State<AddBikeScreen> {
         ),
       );
 
+  /// 把模型返回的置信度翻译成界面文案，兼容中英文取值。
+  String _confidenceLabel(String raw) {
+    switch (raw.toLowerCase()) {
+      case 'high':
+      case '高':
+        return '高';
+      case 'low':
+      case '低':
+        return '低';
+      case 'medium':
+      case '中':
+        return '中';
+      default:
+        return raw;
+    }
+  }
+
   Widget _previewRow(String label, String value) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 3),
         child: Row(
@@ -347,16 +432,18 @@ class _AddBikeScreenState extends State<AddBikeScreen> {
                 width: 92,
                 child: Text(label,
                     style: const TextStyle(
-                        fontSize: 13, color: AppTheme.textSecondary))),
-            Expanded(child: Text(value, style: const TextStyle(fontSize: 13))),
+                        fontSize: AppTheme.fsMeta,
+                        color: AppTheme.textSecondary))),
+            Expanded(
+                child: Text(value,
+                    style: const TextStyle(fontSize: AppTheme.fsMeta))),
           ],
         ),
       );
 
   void _snack(String text) {
     if (mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(text)));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
     }
   }
 
@@ -373,30 +460,14 @@ class _AddBikeScreenState extends State<AddBikeScreen> {
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
-    if (_specs.isEmpty) {
-      _snack('请至少添加一条配置参数');
-      return;
-    }
     final brand = _brand.text.trim();
     final model = _model.text.trim();
     final newImage = _imagePath;
     final oldImage = widget.initial?.image;
 
-    // 以原记录为底做 copyWith：以后 Bike 新增字段（停车位置等）不会被表单漏掉
-    final base = widget.initial ??
-        const Bike(
-          id: '',
-          brand: '',
-          model: '',
-          category: '公路车',
-          year: 2026,
-          price: 0,
-          color: '#2d3436',
-          description: '',
-          specs: {},
-        );
-    final saved = base.copyWith(
-      id: _editingId ?? 'custom_${DateTime.now().millisecondsSinceEpoch}',
+    final saved = buildBikeForSave(
+      base: widget.initial,
+      id: _editingId ?? '',
       brand: brand,
       model: model,
       category: _category,
@@ -406,45 +477,25 @@ class _AddBikeScreenState extends State<AddBikeScreen> {
       description: _desc.text.trim(),
       specs: Map.fromEntries(_specs),
       image: newImage,
-      clearImage: newImage == null,
-      isCustom: true,
       location: _location.text.trim(),
       odometerKm: int.tryParse(_odo.text.trim()) ?? 0,
-      specSource: _specFromAi ? 'ai' : 'manual',
+      fromAi: _specFromAi,
     );
-    await BikeStore.add(saved);
-    // 编辑时换掉了本地图片，旧图若没有其他车引用就删掉
-    if (_editingId != null &&
-        oldImage != null &&
-        oldImage != newImage &&
-        oldImage.contains('bike_images')) {
-      final all = await BikeStore.load();
-      final stillUsed = all.any((b) => b.image == oldImage);
-      if (!stillUsed) {
-        try {
-          await File(oldImage).delete();
-        } catch (_) {}
-      }
-    }
-    // 编辑的正是桌面组件车时，自动刷新组件（位置/里程等即时生效）
-    if (_editingId != null && _editingId == await getWidgetBikeId()) {
-      try {
-        await updateBikeWidget(saved);
-      } catch (_) {}
-    }
-    widget.onSaved();
+    await ref.read(appActionsProvider).saveBike(
+          saved,
+          oldImage: _editingId != null ? oldImage : null,
+        );
     if (mounted) {
       _saved = true;
       _snack('已保存 $brand $model，可在「我的车库」中查看');
-      Navigator.pop(context);
+      context.pop();
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-          title: Text(widget.initial == null ? '添加自行车' : '编辑自行车')),
+      appBar: AppBar(title: Text(widget.initial == null ? '添加自行车' : '编辑自行车')),
       body: Form(
         key: _formKey,
         child: ListView(
@@ -452,8 +503,8 @@ class _AddBikeScreenState extends State<AddBikeScreen> {
           children: [
             if (_specFromAi)
               NoticeBar(
-                icon: Icons.auto_awesome_outlined,
-                text: '配置参数含 AI 生成内容，请与实车核对后再保存',
+                icon: Icons.info_outlined,
+                text: '参数由模型生成，核对后再保存',
                 onTap: () => setState(() => _specFromAi = false),
               ),
             const SizedBox(height: 16),
@@ -469,29 +520,35 @@ class _AddBikeScreenState extends State<AddBikeScreen> {
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(AppTheme.rImage),
                         color: AppTheme.imageBackdrop,
-                        border: Border.all(
-                            color: AppTheme.border,
-                            width: 1),
+                        border: Border.all(color: AppTheme.border, width: 1),
                       ),
                       clipBehavior: Clip.antiAlias,
-                      child                          : _imagePath == null
-                              ? const Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(Icons.add_photo_alternate_outlined,
-                                        size: 36, color: AppTheme.textSecondary),
-                                    SizedBox(height: 6),
-                                    Text('上传自行车图片',
-                                        style: TextStyle(
-                                            color: AppTheme.textSecondary)),
-                                  ],
-                                )
+                      child: _imagePath == null
+                          ? const Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(Icons.add_photo_alternate_outlined,
+                                    size: 36, color: AppTheme.textSecondary),
+                                SizedBox(height: 6),
+                                Text('上传自行车图片',
+                                    style: TextStyle(
+                                        color: AppTheme.textSecondary)),
+                              ],
+                            )
                           : _imagePath!.startsWith('assets/')
                               ? Image.asset(_imagePath!, fit: BoxFit.contain)
-                              : Image.file(
-                                  File(_imagePath!),
-                                  fit: BoxFit.contain,
-                                ),
+                              : kIsWeb &&
+                                      (_imagePath!.startsWith('blob:') ||
+                                          _imagePath!.startsWith('http:') ||
+                                          _imagePath!.startsWith('https:'))
+                                  ? Image.network(_imagePath!,
+                                      fit: BoxFit.contain,
+                                      errorBuilder: (_, __, ___) => const Icon(
+                                          Icons.broken_image_outlined))
+                                  : Image.file(
+                                      File(_imagePath!),
+                                      fit: BoxFit.contain,
+                                    ),
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -500,7 +557,8 @@ class _AddBikeScreenState extends State<AddBikeScreen> {
                     children: [
                       OutlinedButton.icon(
                         onPressed: _pickImage,
-                        icon: const Icon(Icons.photo_library_outlined, size: 18),
+                        icon:
+                            const Icon(Icons.photo_library_outlined, size: 18),
                         label: const Text('相册上传'),
                       ),
                       const SizedBox(width: 8),
@@ -550,7 +608,8 @@ class _AddBikeScreenState extends State<AddBikeScreen> {
                     items: _categories
                         .map((c) => DropdownMenuItem(value: c, child: Text(c)))
                         .toList(),
-                    onChanged: (v) => setState(() => _category = v ?? _category),
+                    onChanged: (v) =>
+                        setState(() => _category = v ?? _category),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -636,8 +695,8 @@ class _AddBikeScreenState extends State<AddBikeScreen> {
             TextFormField(
               controller: _desc,
               maxLines: 2,
-              decoration: const InputDecoration(
-                  labelText: '描述', hintText: '简单介绍这辆车…'),
+              decoration:
+                  const InputDecoration(labelText: '描述', hintText: '简单介绍这辆车…'),
             ),
             const SizedBox(height: 24),
             const Divider(height: 1),
@@ -649,17 +708,19 @@ class _AddBikeScreenState extends State<AddBikeScreen> {
               ..._specs.map((e) => ListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.settings,
+                    leading: const Icon(Icons.tune_outlined,
                         size: 18, color: AppTheme.textSecondary),
                     title: Text(e.key,
                         style: const TextStyle(
-                            fontSize: 13, color: AppTheme.textPrimary)),
+                            fontSize: AppTheme.fsMeta,
+                            color: AppTheme.textPrimary)),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(e.value,
                             style: const TextStyle(
-                                fontSize: 13, color: AppTheme.textSecondary)),
+                                fontSize: AppTheme.fsMeta,
+                                color: AppTheme.textSecondary)),
                         IconButton(
                           visualDensity: VisualDensity.compact,
                           icon: const Icon(Icons.close, size: 18),
@@ -692,7 +753,7 @@ class _AddBikeScreenState extends State<AddBikeScreen> {
                 ),
                 IconButton(
                   onPressed: _addSpec,
-                  icon: const Icon(Icons.add_circle),
+                  icon: const Icon(Icons.add_circle_outline),
                   tooltip: '添加参数',
                 ),
               ],

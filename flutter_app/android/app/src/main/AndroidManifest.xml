@@ -2,6 +2,11 @@
     <!-- 车型数据、图片、车库全部本地；仅「联网查车型参数」功能会主动发起 HTTPS 请求。
          请求地址与密钥由用户在设置里自行配置，App 不内置任何第三方端点。 -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Android 13+ 本地通知授权；后台每日检查保养到期项，不联网不上传 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- WorkManager 每日周期任务的唤醒锁 / 重启恢复 -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:label="自行车车库"

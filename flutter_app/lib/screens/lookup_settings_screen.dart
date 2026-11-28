@@ -1,28 +1,36 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../bike_lookup.dart';
 import '../lookup_config.dart';
+import '../providers.dart';
 import '../theme.dart';
-import 'privacy_screen.dart';
+import '../web_search.dart';
 
 /// 联网查车型参数的服务设置。
 /// 只接受 OpenAI 兼容的 /chat/completions，密钥保存在手机应用私有目录。
-class LookupSettingsScreen extends StatefulWidget {
+class LookupSettingsScreen extends ConsumerStatefulWidget {
   const LookupSettingsScreen({super.key});
 
   @override
-  State<LookupSettingsScreen> createState() => _LookupSettingsScreenState();
+  ConsumerState<LookupSettingsScreen> createState() => _LookupSettingsScreenState();
 }
 
-class _LookupSettingsScreenState extends State<LookupSettingsScreen> {
+class _LookupSettingsScreenState extends ConsumerState<LookupSettingsScreen> {
   final _baseUrl = TextEditingController();
   final _apiKey = TextEditingController();
   final _model = TextEditingController();
+  final _searchKey = TextEditingController();
 
   bool _obscure = true;
+  bool _obscureSearch = true;
   bool _testing = false;
+  bool _testingSearch = false;
   String? _testResult;
   bool _testOk = false;
+  String? _searchTestResult;
+  bool _searchTestOk = false;
   int _presetIndex = 0;
 
   @override
@@ -36,11 +44,12 @@ class _LookupSettingsScreenState extends State<LookupSettingsScreen> {
     _baseUrl.dispose();
     _apiKey.dispose();
     _model.dispose();
+    _searchKey.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
-    final config = await LookupConfigStore.load();
+    final config = await ref.read(lookupConfigProvider.future);
     if (!mounted) return;
     if (config.baseUrl.trim().isEmpty) {
       // 首次进入：预填第一个预设，用户只需补一个 API Key 就能用。
@@ -53,6 +62,7 @@ class _LookupSettingsScreenState extends State<LookupSettingsScreen> {
       _baseUrl.text = config.baseUrl;
       _apiKey.text = config.apiKey;
       _model.text = config.model;
+      _searchKey.text = config.searchApiKey;
       setState(() => _presetIndex = _presetIndexFor(config.baseUrl));
     }
   }
@@ -69,6 +79,7 @@ class _LookupSettingsScreenState extends State<LookupSettingsScreen> {
         baseUrl: _baseUrl.text.trim(),
         apiKey: _apiKey.text.trim(),
         model: _model.text.trim(),
+        searchApiKey: _searchKey.text.trim(),
       );
 
   void _applyPreset(int index) {
@@ -120,22 +131,72 @@ class _LookupSettingsScreenState extends State<LookupSettingsScreen> {
     }
   }
 
+  /// 用真实车型词试一次搜索，确认 key 可用且有结果返回。
+  Future<void> _testSearch() async {
+    final key = _searchKey.text.trim();
+    if (key.isEmpty) {
+      setState(() {
+        _searchTestOk = false;
+        _searchTestResult = '请先填写 Tavily 搜索密钥';
+      });
+      return;
+    }
+    setState(() {
+      _testingSearch = true;
+      _searchTestResult = null;
+    });
+    try {
+      final sources = await fetchSources(
+        apiKey: key,
+        brand: 'VOOK',
+        model: 'ONE',
+      );
+      if (mounted) {
+        setState(() {
+          _searchTestOk = sources.isNotEmpty;
+          _searchTestResult = sources.isEmpty
+              ? '连接成功，但没搜到资料（检查查询词或额度）'
+              : '连接正常，返回 ${sources.length} 条资料：${sources.first.title}';
+        });
+      }
+    } on WebSearchException catch (e) {
+      if (mounted) {
+        setState(() {
+          _searchTestOk = false;
+          _searchTestResult = e.message;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _searchTestOk = false;
+          _searchTestResult = '测试失败：$e';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _testingSearch = false);
+    }
+  }
+
   Future<void> _save() async {
-    await LookupConfigStore.save(_current);
+    await ref.read(appActionsProvider).saveLookupConfig(_current);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('已保存到本机')),
     );
-    Navigator.pop(context);
+    context.pop();
   }
 
   Future<void> _clearKey() async {
-    await LookupConfigStore.clear();
+    await ref.read(appActionsProvider).clearLookupConfig();
     if (!mounted) return;
     setState(() {
       _apiKey.clear();
+      _searchKey.clear();
       _testResult = '本机配置已清空';
+      _searchTestResult = null;
       _testOk = false;
+      _searchTestOk = false;
     });
   }
 
@@ -153,19 +214,21 @@ class _LookupSettingsScreenState extends State<LookupSettingsScreen> {
                 Text('怎么用', style: AppTheme.sectionTitle),
                 SizedBox(height: 8),
                 Text(
-                  '填好任意一家 OpenAI 兼容大模型服务的地址、密钥、模型名。'
-                  '之后在添加车辆页输入品牌型号，点「联网查参数」即可自动填充。',
-                  style: TextStyle(fontSize: 13, height: 1.5),
+                  '填好大模型服务 + Tavily 搜索密钥。添加车辆时输入品牌型号，'
+                  '点「联网查参数」会先搜公开网页，再让模型只依据资料提取参数，'
+                  '每条都带来源链接和可信度。',
+                  style: TextStyle(fontSize: AppTheme.fsMeta, height: 1.5),
                 ),
                 SizedBox(height: 8),
                 Text(
-                  '· 密钥只存在这台手机的应用私有目录，不上传、不打包进 APK。\n'
+                  '· 两个密钥都只存在这台手机的应用私有目录，不上传、不打包进 APK。\n'
+                  '· 不填搜索密钥也能用，但会退化为「模型凭记忆回答」，准确率明显下降。\n'
                   '· 只有你主动点查询时才会联网，其余功能全部离线可用。\n'
-                  '· 调用会产生你所在服务商的费用。\n'
-                  '· 参数由模型给出，可能与实车有出入，保存前请核对。\n'
+                  '· Tavily 免费额度 1000 次/月，一次查询消耗 1 次。\n'
+                  '· 参数带来源可点击核对，低可信度字段会标黄且不默认采用。\n'
                   '· 端点与模型名会随服务商调整，报「模型不存在」时按控制台填写。',
                   style: TextStyle(
-                      fontSize: 13,
+                      fontSize: AppTheme.fsMeta,
                       height: 1.6,
                       color: AppTheme.textSecondary),
                 ),
@@ -222,7 +285,51 @@ class _LookupSettingsScreenState extends State<LookupSettingsScreen> {
               ),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _searchKey,
+            obscureText: _obscureSearch,
+            decoration: InputDecoration(
+              labelText: 'Tavily 搜索密钥（推荐填写）',
+              hintText: 'tvly- 开头，免费 1000 次/月',
+              helperText: '不填也能用，但查参准确率会明显下降',
+              border: const OutlineInputBorder(),
+              suffixIcon: IconButton(
+                icon: Icon(_obscureSearch
+                    ? Icons.visibility_outlined
+                    : Icons.visibility_off_outlined),
+                onPressed: () =>
+                    setState(() => _obscureSearch = !_obscureSearch),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: _testingSearch ? null : _testSearch,
+              icon: _testingSearch
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.travel_explore, size: 18),
+              label: Text(_testingSearch ? '测试中…' : '测试搜索'),
+            ),
+          ),
+          if (_searchTestResult != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                _searchTestResult!,
+                style: TextStyle(
+                  fontSize: AppTheme.fsMeta,
+                  color: _searchTestOk ? AppTheme.success : AppTheme.danger,
+                ),
+              ),
+            ),
+          const SizedBox(height: 8),
           Row(
             children: [
               Expanded(
@@ -254,7 +361,7 @@ class _LookupSettingsScreenState extends State<LookupSettingsScreen> {
               child: Text(
                 _testResult!,
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: AppTheme.fsMeta,
                   color: _testOk ? AppTheme.success : AppTheme.danger,
                 ),
               ),
@@ -267,11 +374,7 @@ class _LookupSettingsScreenState extends State<LookupSettingsScreen> {
           ),
           const Divider(),
           TextButton.icon(
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => const PrivacyScreen(),
-              ),
-            ),
+            onPressed: () => context.push('/settings/privacy'),
             icon: const Icon(Icons.privacy_tip_outlined, size: 18),
             label: const Text('隐私与权限说明'),
           ),

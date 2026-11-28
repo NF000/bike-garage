@@ -1,7 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:bike_garage/local_data.dart';
+import 'package:bike_garage/models.dart';
+import 'package:bike_garage/providers.dart';
 import 'package:bike_garage/screens/add_bike_screen.dart';
 import 'package:bike_garage/screens/detail_screen.dart';
 import 'package:bike_garage/screens/home_screen.dart';
@@ -26,7 +31,11 @@ void main() {
   ///    (File.exists / readAsString)，initState 一触发就在真实 IO 上等；
   ///    若 pumpWidget 在 FakeAsync 里跑，IO 永远 pending，页面卡在 loading。
   ///    CircularProgressIndicator 是无限动画，不能用 pumpAndSettle。
-  Future<void> pumpPage(WidgetTester tester, Widget page) async {
+  Future<void> pumpPage(
+    WidgetTester tester,
+    Widget page, {
+    Widget Function(Widget child)? wrap,
+  }) async {
     tester.view.physicalSize = const Size(1200, 3600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() {
@@ -52,7 +61,9 @@ void main() {
     );
 
     await tester.runAsync(() async {
-      await tester.pumpWidget(MaterialApp(home: page));
+      await tester.pumpWidget(MaterialApp(
+        home: wrap == null ? ProviderScope(child: page) : wrap(page),
+      ));
       await Future<void>.delayed(const Duration(milliseconds: 200));
     });
     for (var i = 0; i < 3; i++) {
@@ -61,30 +72,39 @@ void main() {
   }
 
   group('首页 HomeScreen', () {
-    testWidgets('默认展示标题、搜索框与热门车型列表', (tester) async {
-      await pumpPage(tester, HomeScreen(onBikesChanged: () {}));
+    testWidgets('空车库展示空态与添加入口，不再出现内置目录', (tester) async {
+      await pumpPage(tester, const HomeScreen());
 
       expect(find.text('自行车车库'), findsOneWidget);
-      expect(find.text('热门车型'), findsOneWidget);
-      expect(find.text('添加自行车'), findsOneWidget);
-      // 内置车型目录的首辆车应出现在热门区
-      expect(find.text(allBikes.first.displayName), findsOneWidget);
+      expect(find.text('我的自行车'), findsOneWidget);
+      expect(find.text('车库还是空的'), findsOneWidget);
+      // 悬浮按钮 + 空态按钮两处入口
+      expect(find.text('添加自行车'), findsNWidgets(2));
+      expect(find.text('热门车型'), findsNothing);
+      expect(find.text('搜索车型'), findsNothing);
     });
 
-    testWidgets('搜索后展示结果区与计数', (tester) async {
-      await pumpPage(tester, HomeScreen(onBikesChanged: () {}));
+    testWidgets('有车时只展示用户自己的车库车辆', (tester) async {
+      await pumpPage(
+        tester,
+        const HomeScreen(),
+        wrap: (child) => ProviderScope(
+          overrides: [
+            bikesProvider.overrideWith((ref) async => [allBikes.first])
+          ],
+          child: child,
+        ),
+      );
 
-      await tester.enterText(find.byType(TextField), 'Trek');
-      await tester.tap(find.text('搜索'));
-      await tester.pump();
-
-      expect(find.text('搜索结果 · ${lookupBikes('Trek').length} 款'), findsOneWidget);
+      expect(find.text('共 1 辆'), findsOneWidget);
+      expect(find.text(allBikes.first.displayName), findsOneWidget);
+      expect(find.text('热门车型'), findsNothing);
     });
   });
 
   group('我的车库 ProfileScreen', () {
     testWidgets('无数据时展示空态而不是报错', (tester) async {
-      await pumpPage(tester, ProfileScreen(onBikesChanged: () {}));
+      await pumpPage(tester, const ProfileScreen());
 
       expect(find.text('我的车库'), findsOneWidget);
       expect(find.text('车库还是空的'), findsOneWidget);
@@ -93,11 +113,11 @@ void main() {
 
   group('车辆详情 DetailScreen', () {
     testWidgets('加载完成后展示里程、保养、参数与操作区', (tester) async {
-      await pumpPage(tester, DetailScreen(bike: allBikes.first, onChanged: () {}));
+      await pumpPage(tester, DetailScreen(id: allBikes.first.id));
 
       expect(find.text(allBikes.first.displayName), findsOneWidget);
       expect(find.text('累计骑行'), findsOneWidget);
-      expect(find.text('按里程保养'), findsOneWidget);
+      expect(find.text('部件保养'), findsOneWidget);
       expect(find.text('配置参数'), findsOneWidget);
       expect(find.text('设为桌面组件'), findsOneWidget);
       // 不在车库时展示「加入我的车库」
@@ -107,7 +127,14 @@ void main() {
 
   group('车库统计 StatsScreen', () {
     testWidgets('各统计区块与车辆列表正常渲染', (tester) async {
-      await pumpPage(tester, StatsScreen(bikes: allBikes));
+      await pumpPage(
+        tester,
+        const StatsScreen(),
+        wrap: (child) => ProviderScope(
+          overrides: [bikesProvider.overrideWith((ref) async => allBikes)],
+          child: child,
+        ),
+      );
 
       expect(find.text('车库统计'), findsOneWidget);
       expect(find.text('车辆总览'), findsOneWidget);
@@ -122,7 +149,7 @@ void main() {
 
   group('添加 / 编辑车辆 AddBikeScreen', () {
     testWidgets('新建模式渲染表单各分区与保存按钮', (tester) async {
-      await pumpPage(tester, AddBikeScreen(onSaved: () {}));
+      await pumpPage(tester, const AddBikeScreen());
 
       expect(find.text('添加自行车'), findsOneWidget);
       expect(find.text('上传自行车图片'), findsOneWidget);
@@ -132,7 +159,7 @@ void main() {
     });
 
     testWidgets('编辑模式标题切换为编辑自行车并预填品牌型号', (tester) async {
-      await pumpPage(tester, AddBikeScreen(onSaved: () {}, initial: allBikes.first));
+      await pumpPage(tester, AddBikeScreen(initial: allBikes.first));
 
       expect(find.text('编辑自行车'), findsOneWidget);
       expect(find.text('品牌 *'), findsOneWidget);
@@ -165,6 +192,44 @@ void main() {
       expect(find.text('唯一的联网点'), findsOneWidget);
       expect(find.text('系统备份与换机迁移'), findsOneWidget);
       expect(find.text('申请了哪些权限'), findsOneWidget);
+    });
+  });
+
+  group('异步刷新（写操作不再整页闪骨架）', () {
+    testWidgets('版本号 bump 触发重算时，列表保持可见且不出现整页菊花', (tester) async {
+      var calls = 0;
+      final gate = Completer<List<Bike>>();
+      await pumpPage(
+        tester,
+        const HomeScreen(),
+        wrap: (child) => ProviderScope(
+          overrides: [
+            bikesProvider.overrideWith((ref) async {
+              calls++;
+              ref.watch(garageRevisionProvider); // 跟随版本号重算
+              if (calls == 1) return <Bike>[allBikes.first];
+              // 第二次取数（重算）挂起不回：模拟「正在重算」的那一帧
+              return gate.future;
+            }),
+          ],
+          child: child,
+        ),
+      );
+
+      expect(find.text(allBikes.first.displayName), findsOneWidget);
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(HomeScreen)),
+      );
+      container.read(garageRevisionProvider.notifier).bump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+
+      // 修复前：isLoading 门禁会把整页换成「居中菊花」，列表与滚动位置一起消失
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text(allBikes.first.displayName), findsOneWidget);
+      expect(find.text('共 1 辆'), findsOneWidget);
+      expect(calls, greaterThan(1), reason: '重算确实发生，只是不再阻塞渲染');
     });
   });
 }

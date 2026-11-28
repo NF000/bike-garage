@@ -1,7 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:path_provider/path_provider.dart';
+
+import 'web_storage.dart';
 
 /// 一次骑行记录。独立于 Bike 存，避免车辆 JSON 随记录增长而变臃肿。
 class RideEntry {
@@ -9,10 +12,14 @@ class RideEntry {
   final int km;
   final int millis;
 
+  /// 本次骑行花费（元）。旧记录没有这个字段，按 0 处理。
+  final double costYuan;
+
   const RideEntry({
     required this.bikeId,
     required this.km,
     required this.millis,
+    this.costYuan = 0,
   });
 
   DateTime get date => DateTime.fromMillisecondsSinceEpoch(millis);
@@ -21,12 +28,14 @@ class RideEntry {
         'bikeId': bikeId,
         'km': km,
         'millis': millis,
+        'costYuan': costYuan,
       };
 
   factory RideEntry.fromJson(Map<String, dynamic> json) => RideEntry(
         bikeId: json['bikeId'] as String? ?? '',
         km: int.tryParse('${json['km']}') ?? 0,
         millis: int.tryParse('${json['millis']}') ?? 0,
+        costYuan: double.tryParse('${json['costYuan']}') ?? 0,
       );
 }
 
@@ -39,12 +48,23 @@ class RideStore {
     return File('${dir.path}/$_fileName');
   }
 
-  static Future<List<RideEntry>> load() async {
+  static String get _webKey => 'bike_garage:$_fileName';
+
+  static Future<String?> _readRaw() async {
+    if (kIsWeb) return webStorageRead(_webKey);
     try {
       final f = await _file();
-      if (!await f.exists()) return [];
-      final raw = await f.readAsString();
-      if (raw.trim().isEmpty) return [];
+      if (!await f.exists()) return null;
+      return await f.readAsString();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<List<RideEntry>> load() async {
+    try {
+      final raw = await _readRaw();
+      if (raw == null || raw.trim().isEmpty) return [];
       final decoded = jsonDecode(raw);
       if (decoded is! List) return [];
       final entries = <RideEntry>[];
@@ -64,13 +84,20 @@ class RideStore {
     }
   }
 
-  static Future<void> add(String bikeId, int km) async {
+  static Future<void> add(
+    String bikeId,
+    int km, {
+    double costYuan = 0,
+  }) async {
     final entries = await load();
-    entries.insert(0, RideEntry(
-      bikeId: bikeId,
-      km: km,
-      millis: DateTime.now().millisecondsSinceEpoch,
-    ));
+    entries.insert(
+        0,
+        RideEntry(
+          bikeId: bikeId,
+          km: km,
+          millis: DateTime.now().millisecondsSinceEpoch,
+          costYuan: costYuan,
+        ));
     if (entries.length > _maxEntries) {
       entries.removeRange(_maxEntries, entries.length);
     }
@@ -78,9 +105,14 @@ class RideStore {
   }
 
   static Future<void> _save(List<RideEntry> entries) async {
+    final raw = jsonEncode(entries.map((e) => e.toJson()).toList());
+    if (kIsWeb) {
+      await webStorageWrite(_webKey, raw);
+      return;
+    }
     final f = await _file();
     final tmp = File('${f.path}.tmp');
-    await tmp.writeAsString(jsonEncode(entries.map((e) => e.toJson()).toList()));
+    await tmp.writeAsString(raw);
     await tmp.rename(f.path);
   }
 
@@ -134,9 +166,44 @@ class RideStore {
         .fold(0, (sum, e) => sum + e.km);
   }
 
-  static int rideCount(List<RideEntry> entries, [String? bikeId]) => entries
-      .where((e) => bikeId == null || e.bikeId == bikeId)
-      .length;
+  /// 本月花费（元）。与 monthKm 同一时间窗，只统计当前车库车辆时用 forBikes 先过滤。
+  static double monthCost(List<RideEntry> entries, DateTime now) {
+    final start = DateTime(now.year, now.month, 1).millisecondsSinceEpoch;
+    final end = DateTime(now.year, now.month + 1, 1).millisecondsSinceEpoch;
+    return entries
+        .where((e) => e.millis >= start && e.millis < end)
+        .fold<double>(0, (sum, e) => sum + e.costYuan);
+  }
+
+  static int rideCount(List<RideEntry> entries, [String? bikeId]) =>
+      entries.where((e) => bikeId == null || e.bikeId == bikeId).length;
+
+  /// 最近 [months] 个月每月的骑行里程（纯函数，供图表使用）。
+  /// 返回按时间升序的 (年月, 里程) 列表；跨年用 DateTime 归一化处理。
+  /// 只统计 [bikeIds] 内的车辆，与 totalKm/monthKm 口径一致。
+  static List<({DateTime month, int km})> monthlyKm(
+    List<RideEntry> entries,
+    DateTime now, {
+    int months = 6,
+    Set<String>? bikeIds,
+  }) {
+    final current = DateTime(now.year, now.month, 1);
+    final result = <({DateTime month, int km})>[];
+    for (var i = months - 1; i >= 0; i--) {
+      final month = DateTime(current.year, current.month - i, 1);
+      final start = month.millisecondsSinceEpoch;
+      final end =
+          DateTime(month.year, month.month + 1, 1).millisecondsSinceEpoch;
+      final km = entries
+          .where((e) =>
+              e.millis >= start &&
+              e.millis < end &&
+              (bikeIds == null || bikeIds.contains(e.bikeId)))
+          .fold<int>(0, (sum, e) => sum + e.km);
+      result.add((month: month, km: km));
+    }
+    return result;
+  }
 
   static List<RideEntry> recent(List<RideEntry> entries,
           {int limit = 5, String? bikeId}) =>

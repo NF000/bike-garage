@@ -2,8 +2,10 @@ import 'dart:convert';
 
 import 'package:archive/archive.dart';
 import 'package:bike_garage/backup.dart';
+import 'package:bike_garage/maintenance.dart';
 import 'package:bike_garage/models.dart';
 import 'package:bike_garage/ride_store.dart';
+import 'package:bike_garage/service_log.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -58,13 +60,15 @@ void main() {
     test('用户图片放进 bike_images/ 且列进清单', () {
       final archive = unpack(buildBackupArchive(
         files: {kBackupBikesFile: '[]'},
-        images: {'1700000000000.jpg': [1, 2, 3, 4]},
+        images: {
+          '1700000000000.jpg': [1, 2, 3, 4]
+        },
         now: now,
       ));
 
       expect(archive.findFile('bike_images/1700000000000.jpg'), isNotNull);
-      expect(
-          archive.findFile('bike_images/1700000000000.jpg')!.content, [1, 2, 3, 4]);
+      expect(archive.findFile('bike_images/1700000000000.jpg')!.content,
+          [1, 2, 3, 4]);
       final manifest = jsonDecode(readText(archive, 'manifest.json'));
       expect(manifest['images'], ['1700000000000.jpg']);
     });
@@ -75,7 +79,8 @@ void main() {
       final bikes = [
         {
           'id': 'custom_1',
-          'image': '/data/user/0/com.feige.bikegarage/files/bike_images/abc.jpg',
+          'image':
+              '/data/user/0/com.feige.bikegarage/files/bike_images/abc.jpg',
         },
       ];
       final archive = unpack(buildBackupArchive(
@@ -129,8 +134,7 @@ void main() {
           'dataFiles': (files ?? {}).keys.toList(),
           'images': (images ?? {}).keys.toList(),
         });
-        archive.addFile(
-            ArchiveFile('manifest.json', 0, utf8.encode(manifest)));
+        archive.addFile(ArchiveFile('manifest.json', 0, utf8.encode(manifest)));
       }
       for (final entry in (files ?? {}).entries) {
         final bytes = utf8.encode(entry.value);
@@ -146,7 +150,9 @@ void main() {
     test('正常包解析出版本、数据文件与图片', () {
       final contents = parseBackupArchive(makeZip(
         files: {kBackupBikesFile: '[]', kBackupRidesFile: '[]'},
-        images: {'a.jpg': [1, 2]},
+        images: {
+          'a.jpg': [1, 2]
+        },
       ));
       expect(contents.schemaVersion, kBackupSchemaVersion);
       expect(contents.files.containsKey(kBackupBikesFile), isTrue);
@@ -266,6 +272,75 @@ void main() {
       expect(bikes.length, 1);
       expect(bikes.first.id, 'ok');
       expect(parseBackupBikes('{bad json'), isEmpty);
+    });
+  });
+
+  group('人类可读明细', () {
+    test('CSV 含车辆 / 骑行 / 保养项三类行与到期状态', () {
+      final csv = buildGarageReportCsv(
+        bikes: const [
+          Bike(
+            id: 'a',
+            brand: 'Trek',
+            model: 'Emonda',
+            category: '公路车',
+            year: 2024,
+            price: 100,
+            color: '#000000',
+            description: '',
+            specs: {},
+          )
+        ],
+        rides: [
+          RideEntry(
+            bikeId: 'a',
+            km: 30,
+            costYuan: 12.5,
+            millis: DateTime(2026, 11, 3).millisecondsSinceEpoch,
+          )
+        ],
+        items: [defaultMaintenanceItems('a').first.copyWith(km: 210)],
+        now: now,
+      );
+      expect(csv, contains('"车辆"'));
+      expect(csv, contains('"骑行"'));
+      expect(csv, contains('"保养项"'));
+      expect(csv, contains('已到期'));
+      expect(csv, contains('12.50'));
+    });
+
+    test('CSV 含保养历史行的里程快照与花费', () {
+      final csv = buildGarageReportCsv(
+        bikes: const [],
+        rides: const [],
+        items: const [],
+        services: [
+          ServiceRecord(
+            id: 'a|service_1',
+            bikeId: 'a',
+            itemId: 'a|chain',
+            itemName: '链条上油',
+            odoKm: 888,
+            costYuan: 25,
+            note: '雨后保养',
+            millis: DateTime(2026, 11, 28).millisecondsSinceEpoch,
+          ),
+        ],
+        now: now,
+      );
+      expect(csv, contains('"保养历史"'));
+      expect(csv, contains('888 km'));
+      expect(csv, contains('25.00'));
+      expect(csv, contains('雨后保养'));
+    });
+
+    test('新版保养项 JSON 解析与旧包兼容', () {
+      final item = defaultMaintenanceItems('a').first.copyWith(km: 42);
+      final raw = jsonEncode([item.toJson()]);
+      final parsed = parseBackupMaintenanceItems(raw);
+      expect(parsed, hasLength(1));
+      expect(parsed.first.km, 42);
+      expect(parseBackupMaintenanceItems(null), isEmpty);
     });
   });
 }
