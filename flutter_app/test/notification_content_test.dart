@@ -33,6 +33,19 @@ void main() {
     );
   });
 
+  test('已退役的部件即使到期也不提醒', () {
+    final retired = defaultMaintenanceItems('a').first.copyWith(
+          km: 500,
+          lastDoneAt: DateTime(2025, 1, 1).millisecondsSinceEpoch,
+          retiredAt: now.millisecondsSinceEpoch,
+        );
+    expect(
+      buildMaintenanceNotices([_bike('a', 'A')], [retired], now: now),
+      isEmpty,
+      reason: '退役件不在车上，与首页/组件口径一致，不该再推通知',
+    );
+  });
+
   test('每辆车聚合成一条通知，标题含到期数', () {
     final chain = defaultMaintenanceItems('a').first.copyWith(
           km: 210,

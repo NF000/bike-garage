@@ -44,6 +44,9 @@ List<MaintenanceNotice> buildMaintenanceNotices(
     final due = <MaintenanceItem>[];
     for (final item in items) {
       if (item.bikeId != bike.id) continue;
+      // 已退役的件不在车上，不该再提醒（与 nextMaintenanceDue /
+      // pendingMaintenanceCount 的口径保持一致）
+      if (item.retired) continue;
       final st = maintenanceStatus(item, now);
       if (st.overdue || st.dueSoon) due.add(item);
     }

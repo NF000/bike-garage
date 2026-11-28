@@ -172,6 +172,9 @@ class RideStore {
           note: note,
         ));
     if (entries.length > _maxEntries) {
+      // 先排序再截断：导入的旧骑行按 at 插入到 0 号位，若直接截尾会误删
+      // 一条既有的较新记录，而让这条更旧的留下来。
+      entries.sort((a, b) => b.millis.compareTo(a.millis));
       entries.removeRange(_maxEntries, entries.length);
     }
     await _save(entries);
