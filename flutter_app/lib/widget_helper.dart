@@ -203,20 +203,25 @@ Future<void> updateBikeWidget(
 }) async {
   // 浏览器测试模式没有桌面组件，连离屏渲染都不要尝试（插件会报错并拖慢 2 秒）。
   if (kIsWeb) return;
-    final builtin = isBuiltInWidgetImage(bike.image);
-    String? imagePath;
-    try {
-      // 浅色玻璃组件：内置车用 Android 静态透明车身图（深蓝灰），
-      // 不走离屏渲染，彻底避开渲染产物可能带白底的问题；
-      // 用户上传的照片按原样渲染，白底会和浅卡自然融合。
-      imagePath = await _renderBikeImage(bike);
-    } catch (e) {
+  final builtin = isBuiltInWidgetImage(bike.image);
+  String? imagePath;
+  try {
+    // 浅色玻璃组件：内置车用 Android 静态透明车身图（深蓝灰），
+    // 不走离屏渲染，彻底避开渲染产物可能带白底的问题；
+    // 用户上传的照片按原样渲染，白底会和浅卡自然融合。
+    imagePath = await _renderBikeImage(bike);
+  } catch (e) {
     debugPrint('渲染桌面组件图片失败: $e');
   }
 
   try {
-    final items =
-        maintenanceItems ?? await MaintenanceItemStore.loadForBike(bike.id);
+    // 推组件是写操作：绑定车若是内置车（不在车库），这里顺便把默认保养项建好，
+    // 否则组件上永远显示「下次保养 · 未设置」。读路径不再补模板。
+    final items = maintenanceItems ??
+        await MaintenanceItemStore.ensureForBike(
+          bike.id,
+          bikeOdoKm: bike.odometerKm,
+        );
     final data = buildWidgetData(
       bike,
       nextService: nextMaintenanceDue(items, now: DateTime.now()),

@@ -135,9 +135,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
         );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-          content: Text('已记录 +${input.km} km，累计 ${updated.odometerKm} km'
-              '${input.costYuan > 0 ? ' · ¥${input.costYuan.toStringAsFixed(2)}' : ''}')),
+      SnackBar(content: Text(rideLoggedMessage(input.km, updated, input.costYuan))),
     );
   }
 
@@ -215,9 +213,8 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                     ),
                     subtitle: Text(
                       [
-                        '${r.odoKm} km',
-                        if (r.costYuan > 0)
-                          '¥${r.costYuan.toStringAsFixed(2)}',
+                        '${AppTheme.formatKm(r.odoKm)} km',
+                        if (r.costYuan > 0) AppTheme.formatMoneyExact(r.costYuan),
                         if (r.note.isNotEmpty) r.note,
                       ].join(' · '),
                       style: const TextStyle(
@@ -379,7 +376,8 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                               fontSize: AppTheme.fsMeta,
                               color: AppTheme.textSecondary)),
                       const SizedBox(height: 8),
-                      Text('${bike.odometerKm} km', style: AppTheme.figure()),
+                      Text('${AppTheme.formatKm(bike.odometerKm)} km',
+                          style: AppTheme.figure()),
                       const SizedBox(height: 8),
                       const TreadScale(),
                       const SizedBox(height: 8),
@@ -485,7 +483,8 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '已跑 ${item.km}/${item.intervalKm} km · '
+                            '已跑 ${AppTheme.formatKm(item.km)}/'
+                            '${AppTheme.formatKm(item.intervalKm)} km · '
                             '每 ${item.intervalDays} 天 · ${item.statusNow().hint}'
                             '${item.neverDone ? ' · 尚未保养过' : ''}',
                             style: TextStyle(

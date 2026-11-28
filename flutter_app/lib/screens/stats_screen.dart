@@ -88,24 +88,31 @@ class StatsScreen extends ConsumerWidget {
             children: [
               StatTile(label: '车辆总数', value: '${bikes.length}', unit: '辆'),
               const SizedBox(width: 8),
-              StatTile(label: '车库总价值', value: '¥${_fmtYuan(totalValue)}'),
+              StatTile(
+                  label: '车库总价值', value: AppTheme.formatMoney(totalValue)),
               const SizedBox(width: 8),
-              StatTile(label: '平均价格', value: '¥${_fmtYuan(avg)}'),
+              StatTile(label: '平均价格', value: AppTheme.formatMoney(avg)),
             ],
           ),
           const SizedBox(height: 12),
           // ---------- 骑行总览 ----------
           Row(
             children: [
-              StatTile(label: '累计骑行',
-                  value: '${RideStore.totalKm(garageRides)}', unit: 'km'),
-              const SizedBox(width: 8),
-              StatTile(label: '本月骑行',
-                  value: '${RideStore.monthKm(garageRides, DateTime.now())}',
+              StatTile(
+                  label: '累计骑行',
+                  value: AppTheme.formatKm(RideStore.totalKm(garageRides)),
                   unit: 'km'),
               const SizedBox(width: 8),
-              StatTile(label: '骑行次数',
-                  value: '${RideStore.rideCount(garageRides)}', unit: '次'),
+              StatTile(
+                  label: '本月骑行',
+                  value: AppTheme.formatKm(
+                      RideStore.monthKm(garageRides, DateTime.now())),
+                  unit: 'km'),
+              const SizedBox(width: 8),
+              StatTile(
+                  label: '骑行次数',
+                  value: '${RideStore.rideCount(garageRides)}',
+                  unit: '次'),
             ],
           ),
           const SizedBox(height: 12),
@@ -145,7 +152,8 @@ class StatsScreen extends ConsumerWidget {
                         // 给个可收缩的约束，超了省略而不是溢出。
                         Flexible(
                           child: Text(
-                            '骑 ${breakdown.totalKm} km · 养 ¥${breakdown.serviceYuan.toStringAsFixed(0)}',
+                            '骑 ${AppTheme.formatKm(breakdown.totalKm)} km · '
+                            '养 ${AppTheme.formatMoney(breakdown.serviceYuan)}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             textAlign: TextAlign.end,
@@ -205,7 +213,7 @@ class StatsScreen extends ConsumerWidget {
                   subtitle: Text(fmtTime(e.millis),
                       style: const TextStyle(
                           fontSize: AppTheme.fsMeta, color: AppTheme.textSecondary)),
-                  trailing: Text('+${e.km} km',
+                  trailing: Text('+${AppTheme.formatKm(e.km)} km',
                       style: AppTheme.figure(
                           size: AppTheme.fsBody, color: AppTheme.primary)),
                 )).toList(),
@@ -291,7 +299,7 @@ class StatsScreen extends ConsumerWidget {
                       style: const TextStyle(
                           fontSize: AppTheme.fsBody, color: AppTheme.textPrimary)),
                   trailing: Text(
-                    '¥${_fmtYuan(e.value.price)}',
+                    AppTheme.formatMoney(e.value.price),
                     style: AppTheme.figure(size: AppTheme.fsTitle),
                   ),
                 );
@@ -319,12 +327,15 @@ class StatsScreen extends ConsumerWidget {
                 title: Text(b.displayName,
                     style: const TextStyle(
                         fontSize: AppTheme.fsBody, color: AppTheme.textPrimary)),
-                subtitle: Text('${b.category} · ${b.odometerKm} km',
+                subtitle: Text(
+                    '${b.category} · ${AppTheme.formatKm(b.odometerKm)} km',
                     style: const TextStyle(
-                        fontSize: AppTheme.fsMeta, color: AppTheme.textSecondary)),
-                trailing: Text('¥${_fmtYuan(b.price)}',
+                        fontSize: AppTheme.fsMeta,
+                        color: AppTheme.textSecondary)),
+                trailing: Text(AppTheme.formatMoney(b.price),
                     style: const TextStyle(
-                        fontSize: AppTheme.fsMeta, color: AppTheme.textSecondary)),
+                        fontSize: AppTheme.fsMeta,
+                        color: AppTheme.textSecondary)),
               )).toList(),
             ),
           ),
@@ -332,16 +343,6 @@ class StatsScreen extends ConsumerWidget {
         ],
       ),
     );
-  }
-
-  static String _fmtYuan(int v) {
-    if (v >= 10000) {
-      final w = v / 10000;
-      return w == w.roundToDouble()
-          ? '${w.toStringAsFixed(0)} 万'
-          : '${w.toStringAsFixed(1)} 万';
-    }
-    return '$v';
   }
 }
 
@@ -401,7 +402,7 @@ class _MonthlyTrendChart extends StatelessWidget {
                 getTooltipItem: (group, groupIndex, rod, rodIndex) {
                   final m = months[group.x];
                   return BarTooltipItem(
-                    '${m.month.month}月 · ${m.km} km',
+                    '${m.month.month}月 · ${AppTheme.formatKm(m.km)} km',
                     const TextStyle(
                         color: AppTheme.surface, fontSize: AppTheme.fsMeta),
                   );

@@ -37,8 +37,10 @@
   在 Android 12+ 不影响 D2D 换机直传，必须靠新规则。车库数据本身允许系统备份与迁移。
 - **申请的权限**：`INTERNET`（仅主动查询时用）；`WAKE_LOCK` / `ACCESS_NETWORK_STATE` /
   `RECEIVE_BOOT_COMPLETED` / `FOREGROUND_SERVICE`（桌面组件依赖的 `home_widget` /
-  WorkManager 合并进来，用于按系统调度刷新组件）。不申请定位、通讯录、短信、相机权限。
-  应用内「我的 → 云设置 → 隐私与权限说明」可直接查看同一份说明。
+  WorkManager 合并进来，用于按系统调度刷新组件）。**通知权限不随启动申请**：
+  Android 13+ 需要授权时，只在「我的车库」页顶部显示一条可点的提示，
+  用户点了才弹系统框，拒了也能去系统设置里补开。不申请定位、通讯录、短信、相机权限。
+  应用内「我的车库 → 隐私与权限说明」可直接查看同一份说明。
 
 ### 联网查车型参数（可选功能）
 
@@ -180,12 +182,19 @@ bicycle/
 │   │   ├── backup_io.dart      # 备份 IO：读写 zip、系统分享、文件选择器、导入落盘
 │   │   ├── widget_helper.dart  # 离屏渲染车图 + 推送数据到两个 Provider
 │   │   ├── bike_placeholder.dart
+│   │   ├── notification_service.dart / notification_content.dart  # 每日到期检查与通知（纯逻辑 + IO 分层）
+│   │   ├── showcase.dart       # 视觉样板，独立入口 `flutter run -t lib/showcase.dart`，不进 App
+│   │   ├── widgets/            # spec_row（配置参数行）/ ride_advice_card（骑行建议）
 │   │   └── screens/            # home / profile / detail / add_bike / stats / lookup_settings / privacy
 │   ├── test/
-│   │   ├── core_test.dart      # 模型、搜索、里程碑、解析容错、保养、骑行统计
-│   │   ├── backup_test.dart    # 备份纯逻辑 14 条
+│   │   ├── core_test.dart      # 模型、搜索、里程碑、进度语义、解析容错、保养、骑行统计
+│   │   ├── backup_test.dart    # 备份纯逻辑 17 条
 │   │   ├── backup_io_test.dart # 备份 IO 往返 5 条（临时目录真文件读写）
-│   │   └── ui_test.dart        # 6 个页面渲染冒烟 8 条
+│   │   ├── async_ui_test.dart  # 整页门禁判据（首屏骨架 vs 重算不闪）
+│   │   ├── maintenance_store_test.dart # 保养项按车隔离（多车不串项、不写丢）
+│   │   ├── format_test.dart    # 数字/金额格式与 JSON 数值容错
+│   │   ├── ride_dialog_test.dart # 记骑行弹窗校验（非法输入不关窗）
+│   │   └── ui_test.dart        # 7 个页面渲染冒烟 + 刷新不闪骨架
 │   ├── tools/
 │   │   ├── prepare_bike_art.py    # 抠图后处理：finish/matting/light 三种模式（含组件预览图）
 │   │   └── gen_launcher_icons.py  # 启动图标（自适应 + 各密度）
@@ -252,7 +261,7 @@ Web 模式会自动跳过通知 / WorkManager / 桌面组件 / 原生图片文�
 
 | 项 | 当前值 |
 |---|---|
-| 当前版本 | `0.5.0+5`（versionName 0.5.0 / versionCode 5，定义在 `flutter_app/pubspec.yaml`） |
+| 当前版本 | `0.5.1+6`（versionName 0.5.1 / versionCode 6，定义在 `flutter_app/pubspec.yaml`） |
 | applicationId / namespace | `com.feige.bikegarage` |
 | release 签名 | 独立 keystore（`android/keystore/bike-release.jks`），口令在 `android/key.properties` |
 | R8 | 已开启 `isMinifyEnabled` + `isShrinkResources`；`proguard-rules.pro` 保留 WorkManager / Room / home_widget / Flutter 反射类 |

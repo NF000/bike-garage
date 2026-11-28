@@ -1,7 +1,7 @@
 name: bike_garage
 description: 自行车车库与桌面小组件（Flutter，纯本地离线，不依赖后端）
 publish_to: 'none'
-version: 0.5.0+5
+version: 0.5.1+6
 
 environment:
   sdk: '>=3.2.0 <4.0.0'

@@ -355,22 +355,25 @@ class MaintenanceItemStore {
     return all.where((it) => it.bikeId == bikeId).toList();
   }
 
-  /// 首次进入某辆车时补齐默认项目；已有项目不会覆盖用户改过的阈值/里程。
+  /// 补齐某辆车的默认项目；已有项目不会覆盖用户改过的阈值/里程。
+  ///
+  /// 只返回**这辆车**的项目。早期实现返回全量列表，导致详情页把别的车的
+  /// 保养项也一起渲染出来（多车用户每辆车都看到全部项目）。
   static Future<List<MaintenanceItem>> ensureForBike(
     String bikeId, {
     int bikeOdoKm = 0,
   }) async {
     final all = await load();
-    if (all.any((it) => it.bikeId == bikeId)) return all;
+    final mine = all.where((it) => it.bikeId == bikeId).toList();
+    if (mine.isNotEmpty) return mine;
     final legacy = await MaintenanceStore.load();
     final defaults = defaultMaintenanceItems(
       bikeId,
       legacyLastDone: legacy,
       bikeOdoKm: bikeOdoKm,
     );
-    final merged = [...all, ...defaults];
-    await _save(merged);
-    return merged;
+    await _save([...all, ...defaults]);
+    return defaults;
   }
 
   static Future<void> _save(List<MaintenanceItem> items) async {
@@ -395,13 +398,15 @@ class MaintenanceItemStore {
     await _save(updated);
   }
 
-  /// 记一次骑行后摊里程。没有项目时按旧数据补齐再摊。
+  /// 记一次骑行后摊里程。没有项目时先补齐模板，再对**全量**项目落盘
+  /// （ensureForBike 现在只返回本车的项，直接 _save 会把别车的项写没）。
   static Future<void> addKmForBike(
     String bikeId,
     int km, {
     int bikeOdoKm = 0,
   }) async {
-    final all = await ensureForBike(bikeId, bikeOdoKm: bikeOdoKm);
+    await ensureForBike(bikeId, bikeOdoKm: bikeOdoKm);
+    final all = await load();
     await _save(addRideKmToItems(all, bikeId, km));
   }
 

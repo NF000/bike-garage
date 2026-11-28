@@ -9,6 +9,8 @@ import android.util.TypedValue
 import android.widget.RemoteViews
 import es.antonborri.home_widget.HomeWidgetLaunchIntent
 import es.antonborri.home_widget.HomeWidgetProvider
+import java.text.NumberFormat
+import java.util.Locale
 
 /**
  * 标准版 4x2 桌面小组件（方案 C 浅色玻璃）：浅蓝白卡 + 深蓝灰车身 + 品牌蓝进度，
@@ -50,9 +52,13 @@ open class BikeWidgetReceiver : HomeWidgetProvider() {
                 // （规则：严格大于当前里程的下一个整千为目标，进度是本周期完成度），
                 // 这里只负责把百分比画到 ProgressBar，不重复实现公式，避免两端漂移。
                 // 兼容旧数据：老版本只写过 bike_odo_goal，没有 progress 时按旧口径回退。
+                // 里程：千分位与 App 内一致（App 侧用 AppTheme.formatKm）。
                 val odoKm = (widgetData.getString("bike_odo_km", null)?.toIntOrNull() ?: 0)
                     .coerceAtLeast(0)
-                setTextViewText(R.id.bike_odo, "$odoKm")
+                setTextViewText(
+                    R.id.bike_odo,
+                    NumberFormat.getIntegerInstance(Locale.CHINA).format(odoKm.toLong())
+                )
                 // 按位数收字号：4×2 左栏只有约 3/5 卡宽，5~6 位里程在 40sp 下会顶出边界
                 // （RemoteViews 里没法让 TextView 自动缩排，这里按量级直接给字号）。
                 val baseSp = if (layoutRes == R.layout.bike_widget_small) 30f else 40f

@@ -165,7 +165,8 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
                           leading: const Icon(Icons.directions_bike_outlined,
                               size: 20, color: AppTheme.textSecondary),
                           title: Text(b.displayName),
-                          subtitle: Text('${b.category} · ¥${b.price}'),
+                          subtitle: Text(
+                              '${b.category} · ${AppTheme.formatMoney(b.price)}'),
                           onTap: () => Navigator.pop(ctx, b),
                         ))
                     .toList(),
@@ -315,7 +316,8 @@ class _AddBikeScreenState extends ConsumerState<AddBikeScreen> {
                 const SizedBox(height: 14),
                 _previewRow('类别', s.category),
                 _previewRow('年份', '${s.year}'),
-                _previewRow('参考价格', s.price > 0 ? '¥${s.price}' : '未给出'),
+                _previewRow('参考价格',
+                    s.price > 0 ? AppTheme.formatMoney(s.price) : '未给出'),
                 if (s.description.isNotEmpty) _previewRow('简介', s.description),
                 const Divider(height: 20),
                 const Text('配置参数',

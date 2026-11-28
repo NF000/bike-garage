@@ -69,7 +69,7 @@ class _ServiceInputDialogState extends State<_ServiceInputDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '${item.name} · 当前 ${widget.bike.odometerKm} km',
+            '${item.name} · 当前 ${AppTheme.formatKm(widget.bike.odometerKm)} km',
             style: AppTheme.figure(
               size: AppTheme.fsMeta,
               weight: FontWeight.w400,

@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -35,7 +35,11 @@ void main() async {
     // 冷启动时系统不会回调 onTap，主动读一次启动通知详情。
     await _restoreNotificationLaunch();
     // 前台也检查一次：用户打开 App 就能看到漏掉的到期提醒（后台任务可能被系统冻结）。
-    checkAndNotify();
+    // 不 await（要读几个 JSON，没必要挡住首帧），但必须把异常吞掉：
+    // 未处理的异步错误会挂到 zone 上，debug 下直接报红。
+    unawaited(checkAndNotify().catchError((Object e) {
+      debugPrint('前台保养检查失败（不影响启动）: $e');
+    }));
   }
   // ProviderScope 是 Riverpod 的容器根：所有 provider 的状态存这里。
   runApp(const ProviderScope(child: MyApp()));

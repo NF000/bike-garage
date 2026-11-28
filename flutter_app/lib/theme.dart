@@ -90,14 +90,28 @@ class AppTheme {
         fontFeatures: const [FontFeature.tabularFigures()],
       );
 
+  /// 千分位整数（里程、价格、次数都用它）。
   static String formatKm(num value) {
-    final s = value.round().toString();
-    final buf = StringBuffer();
-    for (var i = 0; i < s.length; i++) {
-      if (i > 0 && (s.length - i) % 3 == 0) buf.write(',');
-      buf.write(s[i]);
+    final rounded = value.round();
+    final digits = rounded.abs().toString();
+    final buf = StringBuffer(rounded < 0 ? '-' : '');
+    for (var i = 0; i < digits.length; i++) {
+      if (i > 0 && (digits.length - i) % 3 == 0) buf.write(',');
+      buf.write(digits[i]);
     }
     return buf.toString();
+  }
+
+  /// 金额统一写法：`¥` + 千分位整数。
+  /// 以前同一屏会出现 `¥4999`、`¥1.2 万`、`4,999` 三种写法，读数成本高。
+  static String formatMoney(num value) => '¥${formatKm(value)}';
+
+  /// 带两位小数的金额（骑行花费、保养花费）。
+  static String formatMoneyExact(num value) {
+    final cents = (value * 100).round();
+    final whole = cents ~/ 100;
+    final frac = (cents % 100).abs().toString().padLeft(2, '0');
+    return '¥${formatKm(whole)}.$frac';
   }
 }
 

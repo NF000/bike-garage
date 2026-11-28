@@ -75,7 +75,7 @@ class _RideDialogState extends State<_RideDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('当前累计 ${widget.bike.odometerKm} km',
+          Text('当前累计 ${AppTheme.formatKm(widget.bike.odometerKm)} km',
               style: AppTheme.figure(
                   size: AppTheme.fsMeta,
                   weight: FontWeight.w400,
@@ -134,6 +134,12 @@ class _RideDialogState extends State<_RideDialog> {
     );
   }
 }
+
+/// 记骑行成功后的统一提示文案（三个页面共用，避免三份各写一遍再各自漂移）。
+String rideLoggedMessage(int km, Bike updated, double costYuan) =>
+    '已记录 +${AppTheme.formatKm(km)} km，'
+    '累计 ${AppTheme.formatKm(updated.odometerKm)} km'
+    '${costYuan > 0 ? ' · ${AppTheme.formatMoneyExact(costYuan)}' : ''}';
 
 /// 纯编排：累加车辆里程 → 记骑行日志 → 里程摊到这辆车所有保养项 →
 /// 若这辆车正在桌面组件上，刷新组件（含下次保养提醒）。

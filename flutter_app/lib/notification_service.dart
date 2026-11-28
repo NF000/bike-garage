@@ -55,11 +55,10 @@ Future<void> initNotifications({
         .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>()
         ?.createNotificationChannel(channel);
-    await _notifications
-        .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>()
-        ?.requestNotificationsPermission();
 
+    // 权限**不在这里申请**：冷启动第一帧前弹系统授权框，没有上下文解释，
+    // 用户大概率点「不允许」，而且 Android 13+ 拒过后很难再弹。
+    // 改为用户在「我的车库」里点「开启保养提醒」时申请，见 requestNotificationPermission()。
     await Workmanager().initialize(callbackDispatcher);
     await Workmanager().registerPeriodicTask(
       'bike_maintenance_daily',
@@ -77,6 +76,39 @@ Future<void> initNotifications({
   } catch (e) {
     // 通知是增强功能，任何平台差异都不能挡住 App 启动。
     _log('initNotifications skipped: $e');
+  }
+}
+
+/// 通知是否已授权（Android 13+ 需要运行时授权；更低版本恒为 true）。
+/// 未授权时 App 里只是不弹提醒，其余功能不受影响。
+Future<bool> notificationsEnabled() async {
+  if (kIsWeb) return false;
+  try {
+    final android = _notifications
+        .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>();
+    if (android == null) return true;
+    return await android.areNotificationsEnabled() ?? false;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// 由用户主动触发（「我的车库」里的开启入口）才申请权限。
+/// 返回是否已获得授权。
+Future<bool> requestNotificationPermission() async {
+  if (kIsWeb) return false;
+  try {
+    final android = _notifications
+        .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>();
+    if (android == null) return true;
+    final granted = await android.requestNotificationsPermission();
+    if (granted == true) return true;
+    // Android 13+ 的返回值在部分 ROM 上不可靠，回读一次实际状态。
+    return await android.areNotificationsEnabled() ?? false;
+  } catch (_) {
+    return false;
   }
 }
 

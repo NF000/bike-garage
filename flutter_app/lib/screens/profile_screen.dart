@@ -8,6 +8,7 @@ import '../backup_io.dart';
 import '../bike_placeholder.dart';
 import '../maintenance.dart';
 import '../models.dart';
+import '../notification_service.dart';
 import '../providers.dart';
 import '../ride_actions.dart';
 import '../ride_store.dart';
@@ -25,6 +26,35 @@ class ProfileScreen extends ConsumerStatefulWidget {
 
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   bool _exporting = false; // 防连点：分享面板弹出期间不再触发第二次导出
+
+  /// 通知权限状态：null = 还没查出来（不显示提示，避免闪一下）。
+  bool? _notificationsOn;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshNotificationState();
+  }
+
+  Future<void> _refreshNotificationState() async {
+    final on = await notificationsEnabled();
+    if (!mounted) return;
+    setState(() => _notificationsOn = on);
+  }
+
+  /// 用户主动点「开启保养提醒」时才申请权限。
+  Future<void> _enableNotifications() async {
+    final granted = await requestNotificationPermission();
+    if (!mounted) return;
+    setState(() => _notificationsOn = granted);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(granted
+            ? '已开启保养到期提醒，每天本地检查一次'
+            : '没有拿到通知权限，可到系统设置里手动开启'),
+      ),
+    );
+  }
 
   /// 导出备份：打包车库数据 + 图片走系统分享。
   /// 不含联网查询密钥——备份包会被分享出去，密钥只留在本机。
@@ -127,9 +157,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-          content: Text('已记录 +${input.km} km，累计 ${updated.odometerKm} km'
-              '${input.costYuan > 0 ? ' · ¥${input.costYuan.toStringAsFixed(2)}' : ''}')),
+      SnackBar(content: Text(rideLoggedMessage(input.km, updated, input.costYuan))),
     );
   }
 
@@ -205,6 +233,18 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   onExport: _exportBackup,
                   onImport: _importBackup,
                 ),
+                // 通知权限改为「用户主动开启」：冷启动弹授权框没人看得懂，
+                // 拒一次之后系统就不再给机会。这里只在没授权时给一条可点的提示。
+                if (_notificationsOn == false && myBikes.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: NoticeBar(
+                      icon: Icons.notifications_active_outlined,
+                      iconColor: AppTheme.primary,
+                      text: '保养到期提醒还没开：点这里开启（每日本地检查，不联网）',
+                      onTap: _enableNotifications,
+                    ),
+                  ),
                 const SizedBox(height: 8),
                 if (myBikes.isEmpty)
                   Padding(
@@ -322,11 +362,11 @@ class _MineHeader extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceAround,
           children: [
             _MineStat(label: '车辆', value: '$bikeCount'),
-            _MineStat(label: '总里程', value: '$totalKm'),
+            _MineStat(label: '总里程', value: AppTheme.formatKm(totalKm)),
             _MineStat(label: '待保养', value: '$pending'),
             _MineStat(
               label: '本月花费',
-              value: '¥${monthCost.toStringAsFixed(0)}',
+              value: AppTheme.formatMoney(monthCost),
             ),
           ],
         ),
@@ -530,7 +570,8 @@ class _GarageCard extends StatelessWidget {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            '${bike.category} · ${bike.odometerKm} km'
+                            '${bike.category} · '
+                            '${AppTheme.formatKm(bike.odometerKm)} km'
                             '${isOnWidget ? ' · 桌面组件中' : ''}',
                             style: AppTheme.figure(
                                 size: AppTheme.fsMeta,

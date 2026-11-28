@@ -50,13 +50,12 @@ Thumbs.db
 # prepare_bike_art.py light 的生成物（源是 cutout，成品图片另存到 android res/）
 **/assets/bikes/vook_one_widget_light.png
 
-# 调试 / 临时产物：截图、预览、导出包
+# 调试 / 临时产物：截图、预览
 _v_*.png
 _arch_preview.png
 widget_now.png
 widget_after.png
-*.apk
-*.aab
+# （*.apk / *.aab 在文件开头已统一排除，此处不再重复）
 
 # IDE / 本地工具配置
 **/.vscode/

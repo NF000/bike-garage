@@ -87,8 +87,7 @@ class HomeScreen extends ConsumerWidget {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text(
-                        '已记录 +${input.km} km，累计 ${updated.odometerKm} km'
-                        '${input.costYuan > 0 ? ' · ¥${input.costYuan.toStringAsFixed(2)}' : ''}',
+                        rideLoggedMessage(input.km, updated, input.costYuan),
                       ),
                     ),
                   );
@@ -492,7 +491,8 @@ class _GarageBikeCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '${bike.category} · ¥${bike.price} · ${bike.odometerKm} km',
+                      '${bike.category} · ${AppTheme.formatMoney(bike.price)} · '
+                      '${AppTheme.formatKm(bike.odometerKm)} km',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTheme.figure(

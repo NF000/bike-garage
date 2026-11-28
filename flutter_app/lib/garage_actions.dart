@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'bike_store.dart';
 import 'local_data.dart';
+import 'maintenance.dart';
 import 'models.dart';
 import 'widget_helper.dart';
 
@@ -20,11 +21,18 @@ class AddResult {
 }
 
 /// 把内置车型加入车库；已在车库则不重复添加。
+///
+/// 加入后立刻补齐保养项模板：读路径（provider）不再写盘，
+/// 所以模板必须在写入口创建，否则新车详情页会是空的。
 Future<AddResult> addBikeToGarage(Bike bike) async {
   if (await BikeStore.contains(bike.id)) {
     return const AddResult(added: false);
   }
   await BikeStore.addFromCatalog(bike);
+  await MaintenanceItemStore.ensureForBike(
+    bike.id,
+    bikeOdoKm: bike.odometerKm,
+  );
   return const AddResult(added: true);
 }
 

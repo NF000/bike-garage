@@ -103,16 +103,14 @@ final allMaintenanceItemsProvider = FutureProvider<List<MaintenanceItem>>((ref) 
   return MaintenanceItemStore.load();
 });
 
-/// 单辆车的保养项。详情页按 id 读取；内置目录车没有持久化项时为 null。
+/// 单辆车的保养项。详情页按 id 读取。
+///
+/// 纯读：模板补齐放在写入口（加入车库 / 保存车 / 推组件），provider 里不再写盘——
+/// 一次 UI 渲染触发磁盘写，多页面同时 watch 时还会重复写。
 final maintenanceItemsProvider =
     FutureProvider.family<List<MaintenanceItem>, String>((ref, bikeId) async {
   ref.watch(garageRevisionProvider);
-  // 首次读取时按车型模板补齐（幂等），顺便把旧版 maintenance.json 折算成项目里程。
-  final bike = await ref.watch(bikeByIdProvider(bikeId).future);
-  return MaintenanceItemStore.ensureForBike(
-    bikeId,
-    bikeOdoKm: bike?.odometerKm ?? 0,
-  );
+  return MaintenanceItemStore.loadForBike(bikeId);
 });
 
 /// 桌面组件当前绑定的车 id。
@@ -166,9 +164,16 @@ class AppActions {
   }
 
   /// 新增或编辑保存。清孤儿图 / 刷新桌面组件由 afterBikeSaved 统一负责。
+  ///
+  /// 保养项模板在这里补齐（读入口不再写盘）：新车加入车库后，详情页 / 统计页
+  /// 立刻能读到 5 条按车型给的默认项目。
   Future<void> saveBike(Bike bike, {String? oldImage}) async {
     await BikeStore.add(bike);
     await afterBikeSaved(bike, oldImage: oldImage);
+    await MaintenanceItemStore.ensureForBike(
+      bike.id,
+      bikeOdoKm: bike.odometerKm,
+    );
     _bumpGarage();
   }
 

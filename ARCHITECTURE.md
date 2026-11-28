@@ -73,7 +73,7 @@ flowchart TB
 | 持久化 | JSON + 文件 | `lib/bike_store.dart` | 原子写、单条坏记录跳过、损坏备份、图片导入与孤儿清理 |
 | 备份导出 / 导入 | zip + 系统分享 | `lib/backup.dart`、`lib/backup_io.dart` | 纯逻辑与 IO 分层；密钥白名单不进包；合并不覆盖；体积上限；新增 `garage_report.csv` 人类可读明细与 `maintenance_items.json` 恢复；真文件往返测试 |
 | 骑行 / 保养 | 纯 Dart + JSON | `lib/ride_store.dart`、`lib/maintenance.dart`、`lib/ride_actions.dart` | 骑行日志含花费；部件保养项各自持有已跑公里 + 里程阈值与上次保养时间 + 天数阈值；`maintenanceStatus(it, now)` 单点算双轴「谁先到算谁」，一次骑行里程只摊到该车所有项目，组件/首页/详情/通知共用同一判定 |
-| 到期通知 | flutter_local_notifications + workmanager | `lib/notification_content.dart`、`lib/notification_service.dart` | 纯逻辑（聚合文案 / 稳定哈希 / 指纹去重）与 IO 分层；每日后台读本地 JSON 判定到期，Android 13+ 运行时授权；通知 payload 只带车 id，点击走 go_router 深链 |
+| 到期通知 | flutter_local_notifications + workmanager | `lib/notification_content.dart`、`lib/notification_service.dart` | 纯逻辑（聚合文案 / 稳定哈希 / 指纹去重）与 IO 分层；每日后台读本地 JSON 判定到期；**通知权限由用户主动开启**（车库页提示条 → 点才申请，启动不弹）；通知 payload 只带车 id，点击走 go_router 深链 |
 | 车库读写编排 | 纯 Dart（不依赖 BuildContext） | `lib/garage_actions.dart` | 加入车库去重、删车时组件回退、保存后孤儿图清理与按条件刷组件、表单构车；从各 Screen 抽出，可单测 |
 | 组件桥 | `home_widget` 0.9.2+1 | `lib/widget_helper.dart` | 按真实宽高比离屏渲染车图、写 SharedPreferences、刷新两个 Provider；`buildWidgetData` 为纯函数，数据组装可单测 |
 | 进度语义 | 纯 Dart | `lib/odo_goal.dart` | 唯一的进度语义来源：`odoProgress()` 一次给出目标 / 周期起点 / 比例 / 剩余。App hero 吃 `fraction`，原生组件吃 `percent`（经 `bike_odo_progress`），两端都不自己算百分比 |
