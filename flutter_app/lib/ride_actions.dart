@@ -145,34 +145,21 @@ String rideLoggedMessage(int km, Bike updated, double costYuan) =>
 /// 若这辆车正在桌面组件上，刷新组件（含下次保养提醒）。
 /// 不依赖 BuildContext，便于单测；响应式刷新由调用方 AppActions 统一 bump。
 ///
-/// [at] / [source] / [note] 供文件导入与批量导入使用：把骑行日期还原成文件里的日期，
-/// 带上文件指纹便于去重与展示，备注可直接落到日志里。
-/// [refreshWidget] 批量导入时置 false，逐条渲染组件图太慢，调用方在最后刷一次。
+/// 文件导入不走这里：批量导入要合并落盘，见 AppActions.importRides。
 Future<Bike> recordRide(
   Bike bike,
   int km, {
   double costYuan = 0,
-  DateTime? at,
-  String source = '',
-  String note = '',
-  bool refreshWidget = true,
 }) async {
   final updated = bike.copyWith(odometerKm: bike.odometerKm + km);
   await BikeStore.add(updated);
-  await RideStore.add(
-    bike.id,
-    km,
-    costYuan: costYuan,
-    at: at,
-    source: source,
-    note: note,
-  );
+  await RideStore.add(bike.id, km, costYuan: costYuan);
   await MaintenanceItemStore.addKmForBike(
     bike.id,
     km,
     bikeOdoKm: updated.odometerKm,
   );
-  if (refreshWidget && await getWidgetBikeId() == bike.id) {
+  if (await getWidgetBikeId() == bike.id) {
     await updateBikeWidget(updated);
   }
   return updated;

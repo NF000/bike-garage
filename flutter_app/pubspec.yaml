@@ -1,7 +1,7 @@
 name: bike_garage
 description: 自行车车库与桌面小组件（Flutter，纯本地离线，不依赖后端）
 publish_to: 'none'
-version: 0.8.0+10
+version: 0.9.0+11
 
 environment:
   sdk: '>=3.2.0 <4.0.0'
@@ -22,7 +22,6 @@ dependencies:
   dio: ^5.11.1
   lucide_icons_flutter: ^4.0.3
   flutter_local_notifications: ^23.0.3
-  timezone: ^0.11.2
   workmanager: ^0.10.10
   # GPX / TCX 解析（按 local name 找节点，兼容带命名空间前缀的文件）
   xml: ^7.1.0

@@ -42,8 +42,6 @@ class AppTheme {
   static const Color inkSoft = Color(0xFF9A9AA2);
   static const Color inkLine = Color(0xFF34343D);
 
-  static const Color primaryOnDark = Color(0xFF4DA3FF);
-
   // ---------- 动效 token（flutter_animate 统一节奏） ----------
   static const Duration motionFast = Duration(milliseconds: 180);
   static const Duration motionBase = Duration(milliseconds: 420);
@@ -61,8 +59,6 @@ class AppTheme {
   static const double spacePage = 16;
   static const double spaceSection = 24;
   static const double spaceControl = 12;
-  static const double spaceTitleBefore = 24;
-  static const double spaceTitleGap = 12;
 
   // ---------- 字号：五档 ----------
   static const double fsMeta = 13;

@@ -216,6 +216,8 @@ bicycle/
 │   ├── lib/
 │   │   ├── main.dart           # 双 Tab 框架、主题、组件深链监听
 │   │   ├── models.dart         # Bike 模型 + JSON + copyWith（含 AI 来源、停车位置）
+│   │   ├── json_file_store.dart # 五个 store 共用的 JSON 落盘（tmp + rename / Web 分支）
+│   │   ├── json_value.dart     # JSON 数值容错（int / double / 字符串统一取整）
 │   │   ├── local_data.dart     # 仅内置 demoBike（VOOK ONE）：组件默认车 / 详情页兜底 / 添加页预填
 │   │   ├── bike_store.dart     # 车库持久化（原子写 / 容错 / 图片管理）
 │   │   ├── bike_lookup.dart    # 车型联网查询：OpenAI 兼容调用 + 结构化解析
@@ -236,8 +238,7 @@ bicycle/
 │   │   ├── widget_helper.dart  # 离屏渲染车图 + 推送数据到两个 Provider
 │   │   ├── bike_placeholder.dart
 │   │   ├── notification_service.dart / notification_content.dart  # 每日到期检查与通知（纯逻辑 + IO 分层）
-│   │   ├── showcase.dart       # 视觉样板，独立入口 `flutter run -t lib/showcase.dart`，不进 App
-│   │   ├── widgets/            # spec_row（配置参数行）/ ride_advice_card（骑行建议）/ import_ride_dialog（导入确认）
+│   │   ├── widgets/            # spec_row / component_tile / component_dialogs / confirm_dialog / import_ride_dialog / ride_advice_card
 │   │   └── screens/            # home / profile / detail / add_bike / stats / rides / lookup_settings / privacy
 │   ├── test/
 │   │   ├── core_test.dart      # 模型、搜索、里程碑、进度语义、解析容错、保养、骑行统计
@@ -314,7 +315,7 @@ Web 模式会自动跳过通知 / WorkManager / 桌面组件 / 原生图片文�
 
 | 项 | 当前值 |
 |---|---|
-| 当前版本 | `0.8.0+10`（versionName 0.8.0 / versionCode 10，定义在 `flutter_app/pubspec.yaml`） |
+| 当前版本 | `0.9.0+11`（versionName 0.9.0 / versionCode 11，定义在 `flutter_app/pubspec.yaml`） |
 | applicationId / namespace | `com.feige.bikegarage` |
 | release 签名 | 独立 keystore（`android/keystore/bike-release.jks`），口令在 `android/key.properties` |
 | R8 | 已开启 `isMinifyEnabled` + `isShrinkResources`；`proguard-rules.pro` 保留 WorkManager / Room / home_widget / Flutter 反射类 |

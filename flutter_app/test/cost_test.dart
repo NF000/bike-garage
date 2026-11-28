@@ -156,5 +156,35 @@ void main() {
       );
       expect(predictDueDate(noData, [], now).hasPrediction, isFalse);
     });
+
+    test('预计算月均里程（predictDueDateWithRate）与内部计算等价', () {
+      final rides = [
+        RideEntry(
+          bikeId: 'b1',
+          km: 120,
+          millis: DateTime(now.year, now.month, 1).millisecondsSinceEpoch,
+        ),
+        RideEntry(
+          bikeId: 'b1',
+          km: 80,
+          millis: DateTime(now.year, now.month - 1, 10).millisecondsSinceEpoch,
+        ),
+      ];
+      final item = defaultMaintenanceItems('b1').first.copyWith(
+        km: 50,
+        intervalKm: 200,
+        intervalDays: 0,
+        lastDoneAt: 0,
+      );
+      final computed = predictDueDate(item, rides, now);
+      final withRate = predictDueDateWithRate(
+        item,
+        now,
+        averageMonthlyKm(rides, 'b1', now),
+      );
+      expect(withRate.label, computed.label);
+      expect(withRate.date, computed.date);
+      expect(withRate.hasPrediction, isTrue);
+    });
   });
 }

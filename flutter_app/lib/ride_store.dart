@@ -1,10 +1,9 @@
 import 'dart:convert';
-import 'dart:io';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:path_provider/path_provider.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
-import 'web_storage.dart';
+import 'json_file_store.dart';
+import 'json_value.dart';
 
 /// 一次骑行记录。独立于 Bike 存，避免车辆 JSON 随记录增长而变臃肿。
 class RideEntry {
@@ -80,56 +79,34 @@ class RideEntry {
 
   factory RideEntry.fromJson(Map<String, dynamic> json) {
     final bikeId = json['bikeId'] as String? ?? '';
-    final millis = _asInt(json['millis']);
+    final millis = asInt(json['millis']);
     final rawId = json['id'] as String? ?? '';
     return RideEntry(
       id: rawId.isNotEmpty ? rawId : 'r-$millis-$bikeId',
       bikeId: bikeId,
-      km: _asInt(json['km']),
+      km: asInt(json['km']),
       millis: millis,
-      costYuan: double.tryParse('${json['costYuan']}') ?? 0,
+      costYuan: asDouble(json['costYuan']),
       source: json['source'] as String? ?? '',
       note: json['note'] as String? ?? '',
     );
   }
 }
 
-/// 容错取整：旧数据里 km / millis 可能是 double 或字符串。
-int _asInt(Object? value) {
-  if (value is int) return value;
-  if (value is num) return value.round();
-  final text = value?.toString().trim() ?? '';
-  if (text.isEmpty) return 0;
-  return int.tryParse(text) ?? double.tryParse(text)?.round() ?? 0;
-}
-
 class RideStore {
-  static const String _fileName = 'ride_log.json';
+  static const JsonFileStore _storage = JsonFileStore('ride_log.json');
+
   /// 日志上限。原来 500 条：一次性导入几年码表记录会把最旧的顶掉，
   /// 提到 5000 后大约够 10 年（每天一条）的记录量，文件仍在几百 KB 级别。
   static const int _maxEntries = 5000;
 
-  static Future<File> _file() async {
-    final dir = await getApplicationDocumentsDirectory();
-    return File('${dir.path}/$_fileName');
-  }
-
-  static String get _webKey => 'bike_garage:$_fileName';
-
-  static Future<String?> _readRaw() async {
-    if (kIsWeb) return webStorageRead(_webKey);
-    try {
-      final f = await _file();
-      if (!await f.exists()) return null;
-      return await f.readAsString();
-    } catch (_) {
-      return null;
-    }
-  }
+  /// 仅供测试：实际落盘次数。批量导入必须把它从「每条一次」压到「每批一次」。
+  @visibleForTesting
+  static int debugWriteCount = 0;
 
   static Future<List<RideEntry>> load() async {
     try {
-      final raw = await _readRaw();
+      final raw = await _storage.readRaw();
       if (raw == null || raw.trim().isEmpty) return [];
       final decoded = jsonDecode(raw);
       if (decoded is! List) return [];
@@ -158,23 +135,28 @@ class RideStore {
     String source = '',
     String note = '',
   }) async {
-    final entries = await load();
     final millis = (at ?? DateTime.now()).millisecondsSinceEpoch;
-    entries.insert(
-        0,
-        RideEntry(
-          id: 'r-$millis-$bikeId',
-          bikeId: bikeId,
-          km: km,
-          millis: millis,
-          costYuan: costYuan,
-          source: source,
-          note: note,
-        ));
+    await addBatch([
+      RideEntry(
+        id: 'r-$millis-$bikeId',
+        bikeId: bikeId,
+        km: km,
+        millis: millis,
+        costYuan: costYuan,
+        source: source,
+        note: note,
+      ),
+    ]);
+  }
+
+  /// 批量追加（导入用）：只读一次、只写一次。
+  /// 逐条 `add` 会让 N 个文件的导入变成 N 次「整文件读 + 整文件写」。
+  static Future<void> addBatch(List<RideEntry> incoming) async {
+    if (incoming.isEmpty) return;
+    final entries = await load()..addAll(incoming);
+    // 先排序再截断：淘汰的始终是最旧的一条，而不是按插入位置截尾
+    entries.sort((a, b) => b.millis.compareTo(a.millis));
     if (entries.length > _maxEntries) {
-      // 先排序再截断：导入的旧骑行按 at 插入到 0 号位，若直接截尾会误删
-      // 一条既有的较新记录，而让这条更旧的留下来。
-      entries.sort((a, b) => b.millis.compareTo(a.millis));
       entries.removeRange(_maxEntries, entries.length);
     }
     await _save(entries);
@@ -201,20 +183,11 @@ class RideStore {
     return true;
   }
 
-  /// 是否已经导入过同一个文件（按内容指纹判断）。纯函数，方便单测。
-  static bool hasImportedSource(List<RideEntry> entries, String source) =>
-      source.isNotEmpty && entries.any((e) => e.source == source);
-
   static Future<void> _save(List<RideEntry> entries) async {
-    final raw = jsonEncode(entries.map((e) => e.toJson()).toList());
-    if (kIsWeb) {
-      await webStorageWrite(_webKey, raw);
-      return;
-    }
-    final f = await _file();
-    final tmp = File('${f.path}.tmp');
-    await tmp.writeAsString(raw);
-    await tmp.rename(f.path);
+    debugWriteCount++;
+    await _storage.writeRaw(
+      jsonEncode(entries.map((e) => e.toJson()).toList()),
+    );
   }
 
   /// 合并写入骑行记录（供备份导入使用）。按 (bikeId, millis, km) 去重，

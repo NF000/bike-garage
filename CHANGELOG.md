@@ -3,6 +3,42 @@
 本项目版本语义：`主版本.次版本.修订+构建号`。
 次版本 = 功能性更新；修订 = 修复；构建号单调递增，每次出包 +1。
 
+## 0.9.0（2026-11-28）
+
+一次纯内部的性能与结构整理，**功能与界面行为不变**，目的是把前几轮快速迭代攒下的
+重复与写放大收干净。
+
+### 性能
+- **批量导入合并落盘**：原来对每个文件调一次 `recordRide`，N 个文件就是 N 次
+  「整份骑行日志读 + 整份重写」+ N 次「整份保养项重写」。现在先在内存里筛去重 / 无效项，
+  再一次写入。`RideStore` / `MaintenanceItemStore` 加了 `debugWriteCount`（`@visibleForTesting`），
+  测试断言 50 个文件只落盘 1 次。
+- **到期预测不再逐项重算月均里程**：新增 `predictDueDateWithRate(item, now, monthlyKm)`，
+  详情页每次 build 只算一次月度里程再传给每个部件（原来每项都 O(月数 × 骑行数)）。
+- **通知聚合只算一次状态**：`buildMaintenanceNotices` 原来对一个 item 调 4~6 次
+  `maintenanceStatus`，改为先建 id→状态表再复用。
+
+### 结构
+- 新增 `lib/json_file_store.dart`（`JsonFileStore`）：车库外的五个 store
+  （骑行 / 保养项 / 旧保养 / 保养历史 / 联网配置）统一「读原始串 / tmp+rename /
+  Web 分支」，删掉各自重复的 `_file` / `_readRaw` / `_save`。
+- 新增 `lib/json_value.dart`（`asInt` / `asDouble`）：替掉三份 `_asInt` 拷贝。
+- `fmt.dart` 增 `parseDay()`：替掉两处各自的 `YYYY-MM-DD` 解析。
+- 新增 `lib/widgets/confirm_dialog.dart`：5 处「取消 / 危险色确认」弹窗收口。
+- `detail_screen.dart` 从 **1168 行降到 881 行**：部件表单与停车位置弹窗移到
+  `lib/widgets/component_dialogs.dart`（270 行）。
+
+### 清理
+- 删 `RideStore.hasImportedSource`（批量导入重写后已无调用）。
+- 删 `timezone` 直接依赖（代码零引用，`flutter_local_notifications` 自带传递依赖）。
+- 删 `lib/showcase.dart`（648 行视觉样板，从不进 App 包，git 历史可查）。
+- 删三个只用一次的 theme token（`primaryOnDark` / `spaceTitleBefore` / `spaceTitleGap`）。
+- `recordRide` 去掉批量导入专用的 `at` / `source` / `note` 参数（导入已改走批量路径）。
+
+### 测试
+- `flutter test` **215 项全过**，`flutter analyze` 干净；
+- 新增：批量导入写盘次数断言、`predictDueDateWithRate` 与内部计算等价。
+
 ## 0.8.0（2026-11-28）
 
 把「保养提醒」升级成「部件台账」：每件部件有自己的累计里程、安装日期、购买价与退役状态，

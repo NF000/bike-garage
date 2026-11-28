@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:path_provider/path_provider.dart';
 
+import 'json_file_store.dart';
 import 'web_storage.dart';
 
 /// 一个 OpenAI 兼容服务的预设。
@@ -86,46 +87,35 @@ class LookupConfig {
 }
 
 class LookupConfigStore {
-  static const String _fileName = 'lookup_config.json';
-
   /// 密钥文件存放位置：应用支持目录（应用私有）。
   /// 配合 Android 备份规则（res/xml/backup_rules.xml）排除该文件，
   /// 避免 ADB 备份/还原或换机迁移时把密钥带出设备。
-  static Future<File> _file() async {
-    final dir = await getApplicationSupportDirectory();
-    return File('${dir.path}/$_fileName');
-  }
+  static const JsonFileStore _storage = JsonFileStore(
+    'lookup_config.json',
+    directory: JsonDir.support,
+  );
 
   /// 兼容旧版本：早期配置写在 Documents 目录，
   /// 首次读取时迁移到支持目录并删除旧文件，用户无需重新填密钥。
-  static Future<File> _resolveFile() async {
-    final f = await _file();
-    if (await f.exists()) return f;
+  static Future<void> _migrateIfNeeded() async {
+    final target = await _storage.resolve();
+    if (await target.exists()) return;
     try {
       final oldDir = await getApplicationDocumentsDirectory();
-      final oldFile = File('${oldDir.path}/$_fileName');
+      final oldFile = File('${oldDir.path}/lookup_config.json');
       if (await oldFile.exists()) {
-        await f.parent.create(recursive: true);
-        await oldFile.rename(f.path);
-        return f;
+        await target.parent.create(recursive: true);
+        await oldFile.rename(target.path);
       }
     } catch (_) {
       // 迁移失败按新位置继续，用户可重新保存配置
     }
-    return f;
   }
-
-  static Future<String?> _readNative() async {
-    final f = await _resolveFile();
-    if (!await f.exists()) return null;
-    return f.readAsString();
-  }
-
-  static String get _webKey => 'bike_garage:$_fileName';
 
   static Future<LookupConfig> load() async {
     try {
-      final raw = kIsWeb ? await webStorageRead(_webKey) : await _readNative();
+      if (!kIsWeb) await _migrateIfNeeded();
+      final raw = await _storage.readRaw();
       if (raw == null || raw.trim().isEmpty) return const LookupConfig();
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return const LookupConfig();
@@ -137,26 +127,21 @@ class LookupConfigStore {
   }
 
   static Future<void> save(LookupConfig config) async {
-    final raw = jsonEncode(config.toJson());
-    if (kIsWeb) {
-      await webStorageWrite(_webKey, raw);
-      return;
+    if (!kIsWeb) {
+      // writeRaw 先写同目录 tmp 再 rename，父目录必须存在
+      await (await _storage.resolve()).parent.create(recursive: true);
     }
-    final f = await _file();
-    await f.parent.create(recursive: true);
-    final tmp = File('${f.path}.tmp');
-    await tmp.writeAsString(raw);
-    await tmp.rename(f.path);
+    await _storage.writeRaw(jsonEncode(config.toJson()));
     // 不额外 chmod：Android 应用私有目录按 UID 隔离，外部进程读不到，
     // 起子进程跑 chmod 只是多一次调用 + 一次静默失败（安全剧场）。
   }
 
   static Future<void> clear() async {
     if (kIsWeb) {
-      await webStorageDelete(_webKey);
+      await webStorageDelete(_storage.webKey);
       return;
     }
-    final f = await _file();
+    final f = await _storage.resolve();
     if (await f.exists()) await f.delete();
   }
 }

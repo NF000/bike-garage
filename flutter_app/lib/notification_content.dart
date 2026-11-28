@@ -39,6 +39,12 @@ List<MaintenanceNotice> buildMaintenanceNotices(
   List<MaintenanceItem> items, {
   required DateTime now,
 }) {
+  // 每项只算一次状态：原来一个 item 会被 maintenanceStatus 算 4~6 次，
+  // 后台任务里项数一多就是纯浪费。
+  final statuses = <String, MaintenanceStatus>{
+    for (final item in items) item.id: maintenanceStatus(item, now),
+  };
+
   final notices = <MaintenanceNotice>[];
   for (final bike in bikes) {
     final due = <MaintenanceItem>[];
@@ -47,28 +53,24 @@ List<MaintenanceNotice> buildMaintenanceNotices(
       // 已退役的件不在车上，不该再提醒（与 nextMaintenanceDue /
       // pendingMaintenanceCount 的口径保持一致）
       if (item.retired) continue;
-      final st = maintenanceStatus(item, now);
+      final st = statuses[item.id]!;
       if (st.overdue || st.dueSoon) due.add(item);
     }
     if (due.isEmpty) continue;
 
     due.sort((a, b) {
-      final sa = maintenanceStatus(a, now);
-      final sb = maintenanceStatus(b, now);
-      final rankA = sa.overdue ? 1 : 0;
-      final rankB = sb.overdue ? 1 : 0;
+      final rankA = statuses[a.id]!.overdue ? 1 : 0;
+      final rankB = statuses[b.id]!.overdue ? 1 : 0;
       return rankB.compareTo(rankA);
     });
 
     final overdueCount =
-        due.where((it) => maintenanceStatus(it, now).overdue).length;
+        due.where((it) => statuses[it.id]!.overdue).length;
     final title = overdueCount > 0
         ? '${bike.displayName} · $overdueCount 项保养到期'
         : '${bike.displayName} · ${due.length} 项保养临近';
-    final shown = due.take(3).map((it) {
-      final st = maintenanceStatus(it, now);
-      return '${it.name} ${st.hint}';
-    }).join('；');
+    final shown =
+        due.take(3).map((it) => '${it.name} ${statuses[it.id]!.hint}').join('；');
     final rest = due.length - 3;
     final body = rest > 0 ? '$shown；等 ${due.length} 项' : shown;
 
@@ -76,7 +78,7 @@ List<MaintenanceNotice> buildMaintenanceNotices(
     // 同一天同一状态重复检查则跳过。
     final dayKey = '${now.year}-${now.month}-${now.day}';
     final signature = due
-        .map((it) => '${it.id}:${maintenanceStatus(it, now).state}')
+        .map((it) => '${it.id}:${statuses[it.id]!.state}')
         .toList()
       ..sort();
     notices.add(MaintenanceNotice(

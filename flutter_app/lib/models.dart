@@ -1,21 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// 容错取整数：JSON 里的数字可能是 int、double（8999.0）或字符串（"8999"）。
-///
-/// 早期直接用 `int.tryParse('${json['price']}')`，遇到 `8999.0` 会解析失败并静默
-/// 归 0——价格、里程这类字段一旦变成 0，用户看到的是数据凭空消失，而不是一个
-/// 可以修的错误。这里统一收口。
-int _asInt(Object? value, {int fallback = 0}) {
-  if (value is int) return value;
-  if (value is num) return value.round();
-  final text = value?.toString().trim() ?? '';
-  if (text.isEmpty) return fallback;
-  final asInt = int.tryParse(text);
-  if (asInt != null) return asInt;
-  final asDouble = double.tryParse(text);
-  if (asDouble != null) return asDouble.round();
-  return fallback;
-}
+import 'json_value.dart';
 
 class Bike {
   final String id;
@@ -143,8 +128,8 @@ class Bike {
         brand: json['brand'] as String? ?? '',
         model: json['model'] as String? ?? '',
         category: json['category'] as String? ?? '公路车',
-        year: _asInt(json['year'], fallback: DateTime.now().year),
-        price: _asInt(json['price']),
+        year: asInt(json['year'], fallback: DateTime.now().year),
+        price: asInt(json['price']),
         color: json['color'] as String? ?? '#2d3436',
         description: json['description'] as String? ?? '',
         specs: (json['specs'] as Map?)?.map(
@@ -154,10 +139,10 @@ class Bike {
         image: json['image'] as String?,
         isCustom: json['isCustom'] as bool? ?? false,
         location: json['location'] as String? ?? '',
-        odometerKm: _asInt(json['odometerKm']),
+        odometerKm: asInt(json['odometerKm']),
         specSource: json['specSource'] as String? ?? 'manual',
         parkedAt: json['parkedAt'] as String? ?? '',
-        parkedAtMillis: _asInt(json['parkedAtMillis']),
+        parkedAtMillis: asInt(json['parkedAtMillis']),
       );
 
   Map<String, dynamic> toJson() => {

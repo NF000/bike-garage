@@ -214,5 +214,37 @@ void main() {
       expect(outcome.bike.odometerKm, 146);
       expect((await RideStore.load()).length, 2);
     });
+
+    test('批量导入 50 个文件：骑行日志只落盘一次', () async {
+      final container = await containerWithBike();
+      RideStore.debugWriteCount = 0;
+      MaintenanceItemStore.debugWriteCount = 0;
+
+      final batch = [
+        for (var i = 0; i < 50; i++)
+          ImportedRide(
+            fileName: 'ride_$i.gpx',
+            format: 'gpx',
+            km: 10 + i.toDouble(),
+            startedAt: DateTime(2026, 1, 1).add(Duration(days: i)),
+            fingerprint: 'fp$i',
+          ),
+      ];
+      final outcome =
+          await container.read(appActionsProvider).importRides(bike, batch);
+
+      expect(outcome.imported, 50);
+      expect(outcome.km, batch.fold<int>(0, (s, r) => s + r.roundedKm));
+      // 逐条 recordRide 会写 50 次；合并落盘后应只有 1 次
+      expect(RideStore.debugWriteCount, 1,
+          reason: '50 个文件的骑行日志必须合并成一次落盘');
+      expect(MaintenanceItemStore.debugWriteCount, lessThanOrEqualTo(2),
+          reason: '一次摊里程 + 可能的模板补齐');
+
+      final rides = await RideStore.load();
+      expect(rides.length, 50);
+      expect(rides.first.millis, greaterThan(rides.last.millis));
+      expect((await BikeStore.load()).single.odometerKm, 100 + outcome.km);
+    });
   });
 }

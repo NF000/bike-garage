@@ -1,10 +1,6 @@
 import 'dart:convert';
-import 'dart:io';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:path_provider/path_provider.dart';
-
-import 'web_storage.dart';
+import 'json_file_store.dart';
 
 /// 一次保养 / 换件的历史记录。
 ///
@@ -85,30 +81,12 @@ class ServiceRecord {
 /// 保养日志持久化：独立 JSON 文件，与 BikeStore / RideStore 同构
 /// （原子写、坏记录隔离、Web localStorage 兼容）。
 class ServiceLogStore {
-  static const String _fileName = 'service_log.json';
+  static const JsonFileStore _storage = JsonFileStore('service_log.json');
   static const int _maxEntries = 500;
-
-  static Future<File> _file() async {
-    final dir = await getApplicationDocumentsDirectory();
-    return File('${dir.path}/$_fileName');
-  }
-
-  static String get webKey => 'bike_garage:$_fileName';
-
-  static Future<String?> _readRaw() async {
-    if (kIsWeb) return webStorageRead(webKey);
-    try {
-      final f = await _file();
-      if (!await f.exists()) return null;
-      return await f.readAsString();
-    } catch (_) {
-      return null;
-    }
-  }
 
   static Future<List<ServiceRecord>> load() async {
     try {
-      final raw = await _readRaw();
+      final raw = await _storage.readRaw();
       if (raw == null || raw.trim().isEmpty) return [];
       final decoded = jsonDecode(raw);
       if (decoded is! List) return [];
@@ -131,21 +109,10 @@ class ServiceLogStore {
     }
   }
 
-  static Future<File> _writeFile() async {
-    final dir = await getApplicationDocumentsDirectory();
-    return File('${dir.path}/$_fileName');
-  }
-
   static Future<void> _save(List<ServiceRecord> records) async {
-    final raw = jsonEncode(records.map((r) => r.toJson()).toList());
-    if (kIsWeb) {
-      await webStorageWrite(webKey, raw);
-      return;
-    }
-    final f = await _writeFile();
-    final tmp = File('${f.path}.tmp');
-    await tmp.writeAsString(raw);
-    await tmp.rename(f.path);
+    await _storage.writeRaw(
+      jsonEncode(records.map((r) => r.toJson()).toList()),
+    );
   }
 
   static Future<void> add(ServiceRecord record) async {

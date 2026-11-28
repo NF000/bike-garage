@@ -15,6 +15,7 @@ import '../ride_import.dart';
 import '../ride_import_io.dart';
 import '../ride_store.dart';
 import '../theme.dart';
+import '../widgets/confirm_dialog.dart';
 import '../widgets/import_ride_dialog.dart';
 
 /// 我的车库（路由：`/garage`）。
@@ -92,28 +93,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     try {
       final path = await pickBackupFile();
       if (path == null || !mounted) return;
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('导入备份'),
-          content: const Text(
-            '从备份包恢复车库数据。采用「合并不覆盖」：'
+      final confirmed = await confirmDialog(
+        context,
+        title: '导入备份',
+        message: '从备份包恢复车库数据。采用「合并不覆盖」：'
             '只补进本机没有的车辆、骑行与保养记录，'
             '已有的里程和位置不会被改动。\n\n'
             '注意：同一辆车若在两台设备上都有更新，'
             '本机版本优先，备份里那条较新的里程会被丢弃。确定继续？',
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('取消')),
-            FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('导入')),
-          ],
-        ),
+        confirmLabel: '导入',
       );
-      if (confirmed != true) return;
+      if (!confirmed) return;
 
       final summary = await ref.read(appActionsProvider).importBackup(path);
       if (!mounted) return;
@@ -232,22 +222,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
   }
 
-  Future<void> _confirmDelete(Bike bike) async {    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('删除车辆'),
-        content: Text('确定从我的车库删除 ${bike.displayName} 吗？'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('取消')),
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('删除')),
-        ],
-      ),
+  Future<void> _confirmDelete(Bike bike) async {
+    final ok = await confirmDialog(
+      context,
+      title: '删除车辆',
+      message: '确定从我的车库删除 ${bike.displayName} 吗？'
+          '骑行记录与保养历史会保留，但不再计入统计。',
+      confirmLabel: '删除',
+      danger: true,
     );
-    if (ok != true) return;
+    if (!ok) return;
     final widgetBikeId = await ref.read(widgetBikeIdProvider.future);
     await ref.read(appActionsProvider).removeFromGarage(bike.id, widgetBikeId);
     if (!mounted) return;

@@ -150,7 +150,20 @@ DuePrediction predictDueDate(
   List<RideEntry> rides,
   DateTime now, {
   int months = 3,
-}) {
+}) =>
+    predictDueDateWithRate(
+      item,
+      now,
+      averageMonthlyKm(rides, item.bikeId, now, months: months),
+    );
+
+/// 已知月均里程时的到期预测。
+/// 列表里逐项调用时用它，避免每项都重算一次月度里程（O(项数 × 骑行数)）。
+DuePrediction predictDueDateWithRate(
+  MaintenanceItem item,
+  DateTime now,
+  double monthlyKm,
+) {
   final status = maintenanceStatus(item, now);
   if (status.overdue) {
     return DuePrediction.of(now, 'overdue', now, labelOverride: '已到期');
@@ -161,7 +174,7 @@ DuePrediction predictDueDate(
           ((now.millisecondsSinceEpoch - item.lastDoneAt) ~/ 86400000)
       : null;
 
-  final monthly = averageMonthlyKm(rides, item.bikeId, now, months: months);
+  final monthly = monthlyKm;
   final remainingKm = item.intervalKm - item.km;
   final daysFromKm = monthly > 0 && remainingKm > 0
       ? (remainingKm / monthly * 30).ceil()

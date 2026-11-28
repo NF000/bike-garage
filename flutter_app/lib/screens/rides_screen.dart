@@ -7,6 +7,7 @@ import '../models.dart';
 import '../providers.dart';
 import '../ride_store.dart';
 import '../theme.dart';
+import '../widgets/confirm_dialog.dart';
 
 /// 骑行记录列表：全部记录 + 车辆 / 来源筛选 + 编辑 / 删除。
 ///
@@ -207,28 +208,16 @@ class _RidesScreenState extends ConsumerState<RidesScreen> {
   }
 
   Future<void> _confirmDelete(RideEntry entry) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('删除这条骑行？'),
-        content: Text(
-          '${fmtDateTime(entry.date)} 的 ${AppTheme.formatKm(entry.km)} km 会被删除，'
+    final ok = await confirmDialog(
+      context,
+      title: '删除这条骑行？',
+      message: '${fmtDateTime(entry.date)} 的 ${AppTheme.formatKm(entry.km)} km 会被删除，'
           '车辆总里程与这辆车的保养项「已跑公里」各回退 '
           '${AppTheme.formatKm(entry.km)} km。此操作不可撤销。',
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('取消')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppTheme.danger),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+      confirmLabel: '删除',
+      danger: true,
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     await ref.read(appActionsProvider).deleteRide(entry);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -355,27 +344,13 @@ class _RideEditDialogState extends State<_RideEditDialog> {
     super.dispose();
   }
 
-  DateTime? _parseDay(String raw) {
-    final match = RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2})$').firstMatch(raw);
-    if (match == null) return null;
-    final year = int.parse(match[1]!);
-    final month = int.parse(match[2]!);
-    final day = int.parse(match[3]!);
-    final parsed = DateTime(year, month, day);
-    // 2026-02-31 这类会被 DateTime 归一化，必须回头核对
-    if (parsed.year != year || parsed.month != month || parsed.day != day) {
-      return null;
-    }
-    return parsed;
-  }
-
   void _save() {
     final km = int.tryParse(_km.text.trim());
     final kmError = km == null
         ? '请填数字'
         : (km <= 0 || km > 1000 ? '请填 1–1000 之间的公里数' : null);
 
-    final day = _parseDay(_date.text.trim());
+    final day = parseDay(_date.text.trim());
     final dateError = day == null ? '格式 2026-11-20' : null;
 
     final rawCost = _cost.text.trim();

@@ -1,10 +1,9 @@
 import 'dart:convert';
-import 'dart:io';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:path_provider/path_provider.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
-import 'web_storage.dart';
+import 'json_file_store.dart';
+import 'json_value.dart';
 
 /// 自行车保养规则模板。刻意只保留「人力自行车」真能做的项目，
 /// 不套用电动车的电量 / 固件 / 三电检测。
@@ -199,33 +198,24 @@ class MaintenanceItem {
     final lastDoneAt = savedAt == null
         ? (intervalDays > 0 ? DateTime.now().millisecondsSinceEpoch : 0)
         : (int.tryParse('$savedAt') ?? 0);
-    final km = _asInt(json['km']);
+    final km = asInt(json['km']);
     return MaintenanceItem(
       id: finalId,
       bikeId: bikeId,
       name: json['name'] as String? ?? '自定义保养项',
       tip: json['tip'] as String? ?? '',
-      intervalKm: _asInt(json['intervalKm'], fallback: 200),
+      intervalKm: asInt(json['intervalKm'], fallback: 200),
       intervalDays: intervalDays,
       lastDoneAt: lastDoneAt,
       km: km,
       // 旧数据没有累计里程：用「自上次保养的里程」兜底，不凭空丢历史
-      totalKm: json['totalKm'] == null ? km : _asInt(json['totalKm']),
-      installedAt: _asInt(json['installedAt']),
-      price: double.tryParse('${json['price']}') ?? 0,
-      retiredAt: _asInt(json['retiredAt']),
+      totalKm: json['totalKm'] == null ? km : asInt(json['totalKm']),
+      installedAt: asInt(json['installedAt']),
+      price: asDouble(json['price']),
+      retiredAt: asInt(json['retiredAt']),
       note: json['note'] as String? ?? '',
     );
   }
-}
-
-/// 容错取整（旧 JSON 里可能是 double / 字符串）。
-int _asInt(Object? value, {int fallback = 0}) {
-  if (value is int) return value;
-  if (value is num) return value.round();
-  final text = value?.toString().trim() ?? '';
-  if (text.isEmpty) return fallback;
-  return int.tryParse(text) ?? double.tryParse(text)?.round() ?? fallback;
 }
 
 /// 双周期判定结果。里程轴与时间轴「谁先到算谁」。
@@ -375,29 +365,16 @@ int pendingMaintenanceCount(
 
 /// 新版保养项持久化（独立文件，旧 maintenance.json 原样保留供备份导入兼容）。
 class MaintenanceItemStore {
-  static const String _fileName = 'maintenance_items.json';
+  static const JsonFileStore _storage =
+      JsonFileStore('maintenance_items.json');
 
-  static Future<File> _file() async {
-    final dir = await getApplicationDocumentsDirectory();
-    return File('${dir.path}/$_fileName');
-  }
-
-  static String get _webKey => 'bike_garage:$_fileName';
-
-  static Future<String?> _readRaw() async {
-    if (kIsWeb) return webStorageRead(_webKey);
-    try {
-      final f = await _file();
-      if (!await f.exists()) return null;
-      return await f.readAsString();
-    } catch (_) {
-      return null;
-    }
-  }
+  /// 仅供测试：实际落盘次数（批量导入应压到每批一次）。
+  @visibleForTesting
+  static int debugWriteCount = 0;
 
   static Future<List<MaintenanceItem>> load() async {
     try {
-      final raw = await _readRaw();
+      final raw = await _storage.readRaw();
       if (raw == null || raw.trim().isEmpty) return [];
       final decoded = jsonDecode(raw);
       if (decoded is! List) return [];
@@ -445,15 +422,10 @@ class MaintenanceItemStore {
   }
 
   static Future<void> _save(List<MaintenanceItem> items) async {
-    final raw = jsonEncode(items.map((i) => i.toJson()).toList());
-    if (kIsWeb) {
-      await webStorageWrite(_webKey, raw);
-      return;
-    }
-    final f = await _file();
-    final tmp = File('${f.path}.tmp');
-    await tmp.writeAsString(raw);
-    await tmp.rename(f.path);
+    debugWriteCount++;
+    await _storage.writeRaw(
+      jsonEncode(items.map((i) => i.toJson()).toList()),
+    );
   }
 
   /// 标记完成：里程清零、时间轴重置到当下，两条周期都从头计。
@@ -555,34 +527,15 @@ class MaintenanceItemStore {
 
 /// 旧版「上次完成里程」记录，保留给备份导入 / 升级迁移使用。
 class MaintenanceStore {
-  static const String _fileName = 'maintenance.json';
-
-  static Future<File> _file() async {
-    final dir = await getApplicationDocumentsDirectory();
-    return File('${dir.path}/$_fileName');
-  }
-
-  /// key 形如 "<bikeId>|<ruleKey>"，值是上次标记完成时的里程数。
-  static String get _webKey => 'bike_garage:$_fileName';
-
-  static Future<String?> _readRaw() async {
-    if (kIsWeb) return webStorageRead(_webKey);
-    try {
-      final f = await _file();
-      if (!await f.exists()) return null;
-      return await f.readAsString();
-    } catch (_) {
-      return null;
-    }
-  }
+  static const JsonFileStore _storage = JsonFileStore('maintenance.json');
 
   static Future<Map<String, int>> load() async {
     try {
-      final raw = await _readRaw();
+      final raw = await _storage.readRaw();
       if (raw == null || raw.trim().isEmpty) return {};
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return {};
-      return decoded.map((k, v) => MapEntry('$k', int.tryParse('$v') ?? 0));
+      return decoded.map((k, v) => MapEntry('$k', asInt(v)));
     } catch (_) {
       return {};
     }
@@ -610,14 +563,6 @@ class MaintenanceStore {
   }
 
   static Future<void> _save(Map<String, int> data) async {
-    final raw = jsonEncode(data);
-    if (kIsWeb) {
-      await webStorageWrite(_webKey, raw);
-      return;
-    }
-    final f = await _file();
-    final tmp = File('${f.path}.tmp');
-    await tmp.writeAsString(raw);
-    await tmp.rename(f.path);
+    await _storage.writeRaw(jsonEncode(data));
   }
 }

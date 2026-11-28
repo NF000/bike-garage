@@ -70,7 +70,7 @@ flowchart TB
 | 联网查询 | `dart:io` HttpClient | `lib/bike_lookup.dart` | 调 OpenAI 兼容 `/chat/completions`；超时/HTTP/JSON 错误中文化；结果收敛到类别白名单；仅 HTTPS + 拒重定向防密钥外泄 |
 | AI 骑行建议 | dio | `lib/ai_advice.dart`、`lib/widgets/ride_advice_card.dart` | **默认不联网**：卡片先给 `localRideAdvice()` 本地规则结果，只有点「让 AI 分析」才发一次请求；复用同一份配置，仅 HTTPS、禁跟随重定向、输入只传聚合数字；失败静默保留本地建议 |
 | 查询配置 | 本地 JSON 文件 | `lib/lookup_config.dart` | 服务地址、模型名、密钥只存手机私有目录，不进代码与 APK |
-| 持久化 | JSON + 文件 | `lib/bike_store.dart` | 原子写、单条坏记录跳过、损坏备份、图片导入与孤儿清理 |
+| 持久化 | JSON + 文件 | `lib/bike_store.dart`、`lib/json_file_store.dart` | 原子写、单条坏记录跳过、损坏备份、图片导入与孤儿清理；五个 store 的「读原始串 / tmp+rename / Web 分支」统一由 `JsonFileStore` 提供，落盘策略只维护一处 |
 | 备份导出 / 导入 | zip + 系统分享 | `lib/backup.dart`、`lib/backup_io.dart` | 纯逻辑与 IO 分层；密钥白名单不进包；合并不覆盖；体积上限；新增 `garage_report.csv` 人类可读明细与 `maintenance_items.json` 恢复；真文件往返测试 |
 | 骑行 / 保养 | 纯 Dart + JSON | `lib/ride_store.dart`、`lib/maintenance.dart`、`lib/ride_actions.dart` | 骑行日志含花费；部件保养项各自持有已跑公里 + 里程阈值与上次保养时间 + 天数阈值；`maintenanceStatus(it, now)` 单点算双轴「谁先到算谁」，一次骑行里程只摊到该车所有项目，组件/首页/详情/通知共用同一判定 |
 | 骑行文件导入 | 纯 Dart（`xml`）+ 系统文件选择器 | `lib/ride_import.dart`、`lib/ride_import_io.dart` | GPX 按轨迹点算球面距离、TCX 读 `DistanceMeters`、FIT 读二进制累计距离；文件内容指纹写进 `RideEntry.source` 去重，日期取文件里的开始时间；解析与 IO 分层，解析层可单测 |
