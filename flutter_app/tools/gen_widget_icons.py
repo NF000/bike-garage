@@ -3,7 +3,7 @@
 背景：AppWidget 的 RemoteViews 由桌面（launcher）进程 inflate，用 PNG 比
 vector drawable 在各 ROM 上更稳。图标颜色取 App 亮蓝 token #4DA3FF。
 
-运行：D:/software/miniconda3/python.exe tools/gen_widget_icons.py
+运行：python tools/gen_widget_icons.py（需 Pillow）
 输出：android/app/src/main/res/drawable/widget_ic_*_png.png
 """
 
