@@ -8,7 +8,9 @@ import 'package:go_router/go_router.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:home_widget/home_widget.dart';
 
+import 'bike_store.dart';
 import 'local_data.dart';
+import 'models.dart';
 import 'notification_service.dart';
 import 'providers.dart';
 import 'screens/add_bike_screen.dart';
@@ -22,28 +24,80 @@ import 'screens/stats_screen.dart';
 import 'theme.dart';
 import 'widget_helper.dart';
 
-/// 通知点击 payload（车辆 id）。冷启动时先记下，等 router 构建完成后再跳，
-/// 运行中点击则直接走 [_router.go]；两条路径都复用同一张路由表。
-String? _pendingNotificationBikeId;
+/// 冷启动通知 payload 的读取结果。
+///
+/// 在 runApp 前**发起**（不 await），首帧后由 [_MainShell] 取用。
+/// 这样读取通知通道与 Flutter 首帧构建并行，不再串行堵在启动路径上。
+/// null 有两种含义：没有通知启动 / 还在读；两者都等价于「不跳详情」，安全。
+Future<String?>? _pendingNotificationBikeId;
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // 浏览器测试模式：通知 / WorkManager / HomeWidget 都依赖 Android/iOS 原生实现，
   // 在 Web 上只保留纯 Dart 的 UI 与数据层，避免插件调用让页面起不来。
   if (!kIsWeb) {
-    await initHomeWidget();
-    await initNotifications(onTap: _onNotificationTap);
-    // 冷启动时系统不会回调 onTap，主动读一次启动通知详情。
-    await _restoreNotificationLaunch();
-    // 前台也检查一次：用户打开 App 就能看到漏掉的到期提醒（后台任务可能被系统冻结）。
-    // 不 await（要读几个 JSON，没必要挡住首帧），但必须把异常吞掉：
-    // 未处理的异步错误会挂到 zone 上，debug 下直接报红。
-    unawaited(checkAndNotify().catchError((Object e) {
-      debugPrint('前台保养检查失败（不影响启动）: $e');
-    }));
+    // 只有「通知点击回调」必须在首帧前注册，否则冷启动点通知会丢事件。
+    // 它只有一次插件通道调用，代价远低于旧的四连 await。
+    await registerNotificationTap(onTap: _onNotificationTap);
+    // 下面三件都是「首帧不需要」的重活：并发发起，绝不 await。
+    _pendingNotificationBikeId = _restoreNotificationLaunch();
+    unawaited(initHomeWidget());
+    // 首帧后统一跑：调度注册 + 前台保检查 + 组件刷新，见 [_bootstrapAfterFirstFrame]。
   }
   // ProviderScope 是 Riverpod 的容器根：所有 provider 的状态存这里。
   runApp(const ProviderScope(child: MyApp()));
+
+  if (!kIsWeb) {
+    // 所有启动副作用都挂在 main 的首帧后，不放在页面 initState：
+    // ① 测试直接 pump MyApp 不走 main，不会触发插件 / 磁盘副作用；
+    // ② 页面重建、深链跳转都不会重复执行这些一次性动作。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      bootstrapAfterFirstFrame();
+      unawaited(refreshWidgetAfterColdStart());
+    });
+  }
+}
+
+/// 冷启动刷桌面组件：立即一次，失败才退避重试。
+///
+/// 从 _MainShell.initState 挪到这里，因为它是「每次进程启动只做一次」的
+/// 副作用，不该跟页面生命周期绑在一起（页面会因深链 / 热重载反复挂载）。
+/// 数据直接读 BikeStore（bikeByIdProvider 底层就是它），不依赖 ref。
+Future<void> refreshWidgetAfterColdStart() async {
+  try {
+    final current = await getWidgetBikeId();
+    Bike? target;
+    if (current != null && current.isNotEmpty) {
+      final bikes = await BikeStore.load();
+      for (final b in bikes) {
+        if (b.id == current) {
+          target = b;
+          break;
+        }
+      }
+      target ??= findBikeById(current);
+    }
+    var result = await updateBikeWidget(target ?? demoBike);
+    if (!result.ok) {
+      // 冷启动画布未就绪：退避一次再试。旧实现固定白等 3 秒。
+      await Future<void>.delayed(const Duration(seconds: 3));
+      result = await updateBikeWidget(target ?? demoBike);
+    }
+    if (!result.ok) debugPrint('冷启动组件刷新失败: ${result.error}');
+  } catch (e) {
+    debugPrint('冷启动组件刷新失败: $e');
+  }
+}
+
+/// 首帧后的后台初始化：这些活原来全在 runApp 前串行 await，
+/// 拖慢首帧却没有一项参与首屏渲染。现在并行发起、各自吞异常。
+void bootstrapAfterFirstFrame() {
+  if (kIsWeb) return;
+  unawaited(initNotificationScheduler());
+  // 前台也检查一次：用户打开 App 就能看到漏掉的到期提醒（后台任务可能被系统冻结）。
+  unawaited(checkAndNotify().catchError((Object e) {
+    debugPrint('前台保养检查失败（不影响启动）: $e');
+  }));
 }
 
 void _onNotificationTap(String? payload) {
@@ -54,15 +108,15 @@ void _onNotificationTap(String? payload) {
   _router.push('/detail/$id');
 }
 
-Future<void> _restoreNotificationLaunch() async {
+Future<String?> _restoreNotificationLaunch() async {
   try {
     final details = await FlutterLocalNotificationsPlugin()
         .getNotificationAppLaunchDetails();
     final payload = details?.notificationResponse?.payload;
-    if (payload != null && payload.isNotEmpty) {
-      _pendingNotificationBikeId = payload;
-    }
-  } catch (_) {}
+    return (payload != null && payload.isNotEmpty) ? payload : null;
+  } catch (_) {
+    return null;
+  }
 }
 
 /// 从通知深链解析车辆 id。与桌面组件深链共用同一套白名单校验，
@@ -372,31 +426,15 @@ class _MainShellState extends ConsumerState<_MainShell> {
         context.go('/');
       }
     });
-    // 首帧后刷新一次桌面组件：
-    // - 从未设置过组件车 → 推默认车（开箱即见）
-    // - 已设置过 → 用当前绑定的车重建一次 RemoteViews，不会覆盖用户的选择
-    //
-    // 为什么每次冷启动都要推：覆盖安装后 apk 的资源 id 会重排，桌面 launcher
-    // 缓存的旧 RemoteViews 仍指向失效 id，会显示「无法加载小部件」。
-    // 重推一次即可用新资源 id 重建，无需用户手动删掉组件再添加。
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      try {
-        // 冷启动后离屏渲染画布需要几秒才能就绪，延迟推送更稳
-        await Future.delayed(const Duration(seconds: 3));
-        final current = await getWidgetBikeId();
-        final target = current != null && current.isNotEmpty
-            ? await ref.read(bikeByIdProvider(current).future)
-            : null;
-        await updateBikeWidget(target ?? demoBike);
-      } catch (_) {}
-    });
     // 桌面组件 / 通知深链：冷启动一律延迟到首帧后跳转。
     // initState 阶段 router / shell 可能还没挂载完，此刻 context.go 会抛异常；
     // 之前组件走 initState 直接 go、通知走 postFrame，行为不一致且组件那条易崩。
     _widgetClicks = HomeWidget.widgetClicked.listen(_handleWidgetUri);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      // 通知 payload 由 main() 暂存；组件冷启动深链是异步读取，两者都等首帧后取。
-      final noticeId = parseNotificationBikeId(_pendingNotificationBikeId);
+      // 通知 payload 的读取已在 main() 里并发发起，这里只 await 结果；
+      // 组件冷启动深链同样异步读取。两者都不再串行堵住首帧。
+      final noticePayload = await _pendingNotificationBikeId;
+      final noticeId = parseNotificationBikeId(noticePayload);
       _pendingNotificationBikeId = null;
       String? widgetId;
       String? widgetAction;

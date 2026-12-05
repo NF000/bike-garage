@@ -1,4 +1,6 @@
-import 'package:dio/dio.dart';
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'lookup_config.dart';
 
@@ -9,6 +11,10 @@ import 'lookup_config.dart';
 /// - 不内置任何端点 / 密钥，配置读自 LookupConfig（用户私有目录，不进包不进备份）；
 /// - 仅 HTTPS、拒绝重定向、输入只传聚合数字不传个人隐私；
 /// - 错误一律转成用户可读文案，不暴露底层异常细节。
+///
+/// 网络层用 dart:io HttpClient，与 bike_lookup.dart 同款，不再引入 dio：
+/// 整个 AI 出口只有一次 POST，dio 的拦截器 / FormData / 进度等能力都用不上，
+/// 却带来一条传递依赖链。两条出口共用同一套安全底线，也便于一起审计。
 class RideAdviceException implements Exception {
   final String message;
   const RideAdviceException(this.message);
@@ -85,49 +91,58 @@ class RideAdviceService {
       throw const RideAdviceException('服务地址必须以 https:// 开头');
     }
 
-    final dio = Dio(BaseOptions(
-      connectTimeout: const Duration(seconds: 12),
-      receiveTimeout: const Duration(seconds: 45),
-      // 关键：禁止自动跟随重定向，防止 Authorization 头外泄到重定向目标
-      followRedirects: false,
-      validateStatus: (status) => status != null && status < 300,
-    ));
+    final body = jsonEncode(<String, dynamic>{
+      'model': config.model.trim(),
+      'messages': [
+        {'role': 'system', 'content': _systemPrompt},
+        {'role': 'user', 'content': summary.toPromptText()},
+      ],
+      'stream': false,
+      'temperature': 0.7,
+      'max_tokens': 200,
+    });
 
+    HttpClient? client;
     try {
-      final resp = await dio.post<Map<String, dynamic>>(
-        uri.toString(),
-        data: {
-          'model': config.model.trim(),
-          'messages': [
-            {'role': 'system', 'content': _systemPrompt},
-            {'role': 'user', 'content': summary.toPromptText()},
-          ],
-          'stream': false,
-          'temperature': 0.7,
-          'max_tokens': 200,
-        },
-        options: Options(headers: {
-          'Authorization': 'Bearer ${config.apiKey.trim()}',
-          'Content-Type': 'application/json; charset=utf-8',
-        }),
-      );
+      client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
+      final req = await client.postUrl(uri);
+      req.headers.set(
+          HttpHeaders.contentTypeHeader, 'application/json; charset=utf-8');
+      req.headers.set(
+          HttpHeaders.authorizationHeader, 'Bearer ${config.apiKey.trim()}');
+      req.add(utf8.encode(body));
 
-      final content = _extractContent(resp.data);
-      return content.isEmpty ? null : content;
-    } on DioException catch (e) {
-      // 显式拦截 3xx：dio 在 followRedirects=false 时会把 3xx 当作成功响应之外的情况，
-      // 这里再兜一层，确保任何重定向都不被当成有效结果、也不泄露密钥。
-      final status = e.response?.statusCode;
-      if (status != null && status >= 300 && status < 400) {
+      final resp = await req.close().timeout(const Duration(seconds: 45));
+      // POST 下 dart:io 不自动跟随 3xx；这里显式全部拒绝，
+      // 防止 Authorization 头经重定向外泄（与 bike_lookup 同款）。
+      if (resp.statusCode >= 300 && resp.statusCode < 400) {
+        await resp.drain();
         throw const RideAdviceException('服务返回重定向，已阻止以保护密钥');
       }
-      throw RideAdviceException(_friendlyError(e));
+      final raw = await resp.transform(utf8.decoder).join();
+      if (resp.statusCode != 200) {
+        throw RideAdviceException(_httpError(resp.statusCode, raw));
+      }
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) {
+        throw const RideAdviceException('生成建议失败，请稍后重试');
+      }
+      final content = _extractContent(Map<String, dynamic>.from(decoded));
+      return content.isEmpty ? null : content;
     } on RideAdviceException {
       rethrow;
+    } on SocketException catch (e) {
+      throw RideAdviceException('连不上服务：${e.message}（检查网络与地址）');
+    } on HandshakeException {
+      throw const RideAdviceException('TLS 握手失败，检查服务地址是否支持 HTTPS');
+    } on TimeoutException {
+      throw const RideAdviceException('请求超时，稍后再试');
+    } on FormatException {
+      throw const RideAdviceException('服务返回的不是合法 JSON，检查端点是否兼容 OpenAI 格式');
     } catch (_) {
       throw const RideAdviceException('生成建议失败，请稍后重试');
     } finally {
-      dio.close();
+      client?.close();
     }
   }
 
@@ -148,20 +163,24 @@ class RideAdviceService {
     return s.length > 200 ? s.substring(0, 200) : s;
   }
 
-  static String _friendlyError(DioException e) {
-    switch (e.type) {
-      case DioExceptionType.connectionTimeout:
-      case DioExceptionType.sendTimeout:
-      case DioExceptionType.receiveTimeout:
-        return '请求超时，稍后再试';
-      case DioExceptionType.connectionError:
-        return '连不上服务，检查网络';
+  /// 与 bike_lookup._httpError 同口径，但文案更短（建议卡片空间有限）。
+  static String _httpError(int code, String body) {
+    String detail = '';
+    try {
+      final d = jsonDecode(body);
+      if (d is Map) detail = '${d['error']?['message'] ?? d['message'] ?? ''}';
+    } catch (_) {}
+    if (detail.length > 60) detail = '${detail.substring(0, 60)}…';
+    final suffix = detail.trim().isEmpty ? '' : '：$detail';
+    switch (code) {
+      case 401:
+      case 403:
+        return '密钥无效或没有权限（HTTP $code）$suffix';
+      case 429:
+        return '调用太频繁或额度不足$suffix';
       default:
-        final status = e.response?.statusCode;
-        if (status == 401 || status == 403) return '密钥无效或没有权限';
-        if (status == 429) return '调用太频繁或额度不足';
-        if (status != null && status >= 500) return '服务暂时不可用';
-        return '生成建议失败，稍后重试';
+        if (code >= 500) return '服务暂时不可用（HTTP $code）$suffix';
+        return '生成建议失败（HTTP $code）$suffix';
     }
   }
 }

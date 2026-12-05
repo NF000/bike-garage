@@ -30,9 +30,17 @@ final FlutterLocalNotificationsPlugin _notifications =
 /// 供 main.dart 注册点击回调：把 payload 交给调用方处理。
 typedef NotificationTapHandler = void Function(String? payload);
 
-Future<void> initNotifications({
+/// 通知初始化的第一阶段：**只注册点击回调**。
+///
+/// 必须从 main() 在 runApp 前调用，且不 await 后台注册：
+/// 冷启动时用户点通知，回调若还没注册就会丢事件。这一步只有一次插件初始化，
+/// 代价远低于原来的「初始化 + channel + WorkManager 注册」四连 await。
+///
+/// Re-entrant：多次调用只会真正 initialize 一次，参数里的 onTap 总能更新到最新。
+Future<void> registerNotificationTap({
   NotificationTapHandler? onTap,
 }) async {
+  if (kIsWeb) return;
   try {
     const androidSettings =
         AndroidInitializationSettings('@mipmap/ic_launcher');
@@ -43,7 +51,18 @@ Future<void> initNotifications({
       onDidReceiveNotificationResponse: (response) =>
           onTap?.call(response.payload),
     );
+  } catch (e) {
+    _log('registerNotificationTap skipped: $e');
+  }
+}
 
+/// 通知初始化的第二阶段：**通知渠道 + WorkManager 周期任务**。
+///
+/// 放到首帧后执行，不再阻塞 UI。权限仍由用户主动触发
+/// （见 requestNotificationPermission），这里绝不申请。
+Future<void> initNotificationScheduler() async {
+  if (kIsWeb) return;
+  try {
     // Android 8+ 需要 channel；Android 13+ 还需运行时授权。
     const channel = AndroidNotificationChannel(
       _channelId,
@@ -56,9 +75,6 @@ Future<void> initNotifications({
             AndroidFlutterLocalNotificationsPlugin>()
         ?.createNotificationChannel(channel);
 
-    // 权限**不在这里申请**：冷启动第一帧前弹系统授权框，没有上下文解释，
-    // 用户大概率点「不允许」，而且 Android 13+ 拒过后很难再弹。
-    // 改为用户在「我的车库」里点「开启保养提醒」时申请，见 requestNotificationPermission()。
     await Workmanager().initialize(callbackDispatcher);
     await Workmanager().registerPeriodicTask(
       'bike_maintenance_daily',
@@ -75,8 +91,16 @@ Future<void> initNotifications({
     );
   } catch (e) {
     // 通知是增强功能，任何平台差异都不能挡住 App 启动。
-    _log('initNotifications skipped: $e');
+    _log('initNotificationScheduler skipped: $e');
   }
+}
+
+/// 兼容旧调用：完整初始化（回调 + 调度）。仅在不需要拆分启动路径时使用。
+Future<void> initNotifications({
+  NotificationTapHandler? onTap,
+}) async {
+  await registerNotificationTap(onTap: onTap);
+  await initNotificationScheduler();
 }
 
 /// 通知是否已授权（Android 13+ 需要运行时授权；更低版本恒为 true）。

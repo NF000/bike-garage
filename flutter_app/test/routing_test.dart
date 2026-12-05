@@ -12,6 +12,7 @@ import 'package:bike_garage/main.dart';
 import 'package:bike_garage/models.dart';
 import 'package:bike_garage/providers.dart';
 import 'package:bike_garage/ride_store.dart';
+import 'package:bike_garage/service_log.dart';
 
 /// 阶段三全量迁移的路由契约测试：
 /// - 所有页面都能从具名路径直达（深链与内部跳转共用同一张表）；
@@ -57,6 +58,10 @@ void main() {
             (ref, bikeId) async => <MaintenanceItem>[],
           ),
           widgetBikeIdProvider.overrideWith((ref) async => null),
+          serviceLogProvider.overrideWith((ref) async => <ServiceRecord>[]),
+          serviceLogForBikeProvider.overrideWith(
+            (ref, bikeId) async => <ServiceRecord>[],
+          ),
           lookupConfigProvider
               .overrideWith((ref) async => const LookupConfig()),
         ],

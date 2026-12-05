@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../ai_advice.dart';
+import '../app_icons.dart';
 import '../providers.dart';
 import '../theme.dart';
 
@@ -81,7 +81,7 @@ class _RideAdviceCardState extends ConsumerState<RideAdviceCard> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(LucideIcons.lightbulb, size: 20, color: AppTheme.warning),
+          Icon(AppIcons.lightbulb, size: 20, color: AppTheme.warning),
           const SizedBox(width: 12),
           Expanded(
             child: Column(

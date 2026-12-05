@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../app_icons.dart';
 import '../async_ui.dart';
+import '../entrance.dart';
 import '../bike_placeholder.dart';
 import '../maintenance.dart';
 import '../models.dart';
@@ -63,7 +63,7 @@ class HomeScreen extends ConsumerWidget {
               backgroundColor: AppTheme.primary,
               foregroundColor: Colors.white,
               onPressed: () => context.push('/add-bike'),
-              icon: const Icon(LucideIcons.bike, size: 20),
+              icon: const Icon(AppIcons.bike, size: 20),
               label: const Text('添加自行车'),
             )
           : null,
@@ -93,11 +93,8 @@ class HomeScreen extends ConsumerWidget {
                   );
                 },
               )
-                  .animate()
-                  .fadeIn(duration: AppTheme.motionBase)
-                  .slideY(
-                    begin: 0.03,
-                    end: 0,
+                  .animateIn(
+                    beginY: 0.03,
                     duration: AppTheme.motionBase,
                     curve: AppTheme.motionCurve,
                   ),
@@ -136,7 +133,7 @@ class HomeScreen extends ConsumerWidget {
                     padding: const EdgeInsets.all(AppTheme.spaceControl),
                     child: Column(
                       children: [
-                        Icon(LucideIcons.circleAlert,
+                        Icon(AppIcons.circleAlert,
                             size: 36, color: AppTheme.textHint),
                         const SizedBox(height: 12),
                         const Text('读取车库失败', style: AppTheme.sectionTitle),
@@ -165,12 +162,12 @@ class HomeScreen extends ConsumerWidget {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               sliver: SliverToBoxAdapter(
                 child: _EmptyState(
-                  icon: LucideIcons.bike,
+                  icon: AppIcons.bike,
                   title: '车库还是空的',
                   hint: '添加第一辆自行车，开始记录骑行与保养',
                   action: FilledButton.icon(
                     onPressed: () => context.push('/add-bike'),
-                    icon: const Icon(LucideIcons.plus, size: 18),
+                    icon: const Icon(AppIcons.plus, size: 18),
                     label: const Text('添加自行车'),
                   ),
                 ),
@@ -327,12 +324,12 @@ class _ControlHero extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
               _ActionCircle(
-                icon: LucideIcons.plus,
+                icon: AppIcons.plus,
                 label: '记骑行',
                 onTap: () => onLogRide(bike),
               ),
               _ActionCircle(
-                icon: LucideIcons.wrench,
+                icon: AppIcons.wrench,
                 label: '保养',
                 badge: pending > 0 ? '$pending' : null,
                 // 带 action=service 进详情，由详情页滚到部件保养卡；
@@ -340,12 +337,12 @@ class _ControlHero extends StatelessWidget {
                 onTap: () => context.push('/detail/${bike.id}?action=service'),
               ),
               _ActionCircle(
-                icon: LucideIcons.chartNoAxesCombined,
+                icon: AppIcons.chartNoAxesCombined,
                 label: '统计',
                 onTap: () => context.push('/stats'),
               ),
               _ActionCircle(
-                icon: LucideIcons.bike,
+                icon: AppIcons.bike,
                 label: '详情',
                 onTap: () => context.push('/detail/${bike.id}'),
               ),
@@ -509,19 +506,12 @@ class _GarageBikeCard extends StatelessWidget {
           ),
         ),
       ),
-    )
-        .animate()
-        .fadeIn(
-          delay: AppTheme.motionStaggerStep * (index > 4 ? 4 : index),
-          duration: AppTheme.motionBase,
-        )
-        .slideY(
-          begin: 0.04,
-          end: 0,
-          delay: AppTheme.motionStaggerStep * (index > 4 ? 4 : index),
-          duration: AppTheme.motionBase,
-          curve: AppTheme.motionCurve,
-        );
+    ).animateIn(
+      delay: AppTheme.motionStaggerStep * (index > 4 ? 4 : index),
+      duration: AppTheme.motionBase,
+      beginY: 0.04,
+      curve: AppTheme.motionCurve,
+    );
   }
 }
 

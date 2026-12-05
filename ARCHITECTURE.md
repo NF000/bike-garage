@@ -63,14 +63,14 @@ flowchart TB
 
 | 层 | 技术 | 关键文件 | 职责 |
 |----|------|----------|------|
-| UI | Flutter / Material 3 dark + flutter_animate + lucide | `lib/main.dart`、`lib/screens/` | 九号式深色视觉：近纯黑底 + 深灰卡片 + 大数字 hero + 圆形功能钮 + 扁平 Tab；双 Tab 导航、车库管理、编辑、统计、设置、深链路由；`theme.dart` 集中 token，页面零逐页硬编码 |
+| UI | Flutter / Material 3 dark + 自持图标与入场动画 | `lib/main.dart`、`lib/screens/`、`lib/app_icons.dart`、`lib/entrance.dart` | 九号式深色视觉：近纯黑底 + 深灰卡片 + 大数字 hero + 圆形功能钮 + 扁平 Tab；双 Tab 导航、车库管理、编辑、统计、设置、深链路由；`theme.dart` 集中 token，页面零逐页硬编码 |
 | 路由 | go_router 18 | `lib/main.dart` 的 `createAppRouter()` | 全量具名路由：`/` 首页、`/garage` 车库（StatefulShellRoute 双分支）、`/detail/:id`、`/add-bike`、`/bike/:id/edit`、`/stats`、`/settings`、`/settings/privacy`；深链只传 id；组件圆钮带 `?action=ride\|service` 白名单，详情页首帧触发对应交互 |
 | 状态 | flutter_riverpod 3 | `lib/providers.dart` | 全量迁移：页面只读 provider（`bikes`/`rides`/`maintenance`/`maintenanceItems`/`widgetBikeId`/`lookupConfig`/`bikeById`），只写 `appActionsProvider`；两条版本号驱动自动刷新，无回调、无 ValueKey 重建 |
 | 车型目录 | 纯 Dart 常量 | `lib/local_data.dart` | 仅保留 `demoBike`（VOOK ONE），本地模糊匹配用于添加页预填与详情页兜底；无匹配返回空，由 UI 引导联网查 / 手填，不在首页展示 |
 | 联网查询 | `dart:io` HttpClient | `lib/bike_lookup.dart` | 调 OpenAI 兼容 `/chat/completions`；超时/HTTP/JSON 错误中文化；结果收敛到类别白名单；仅 HTTPS + 拒重定向防密钥外泄 |
-| AI 骑行建议 | dio | `lib/ai_advice.dart`、`lib/widgets/ride_advice_card.dart` | **默认不联网**：卡片先给 `localRideAdvice()` 本地规则结果，只有点「让 AI 分析」才发一次请求；复用同一份配置，仅 HTTPS、禁跟随重定向、输入只传聚合数字；失败静默保留本地建议 |
+| AI 骑行建议 | dart:io HttpClient | `lib/ai_advice.dart`、`lib/widgets/ride_advice_card.dart` | **默认不联网**：卡片先给 `localRideAdvice()` 本地规则结果，只有点「让 AI 分析」才发一次请求；复用同一份配置，仅 HTTPS、禁跟随重定向、输入只传聚合数字；失败静默保留本地建议。与车型查询共用 HttpClient 模式，不引入 dio 整条依赖链 |
 | 查询配置 | 本地 JSON 文件 | `lib/lookup_config.dart` | 服务地址、模型名、密钥只存手机私有目录，不进代码与 APK |
-| 持久化 | JSON + 文件 | `lib/bike_store.dart`、`lib/json_file_store.dart` | 原子写、单条坏记录跳过、损坏备份、图片导入与孤儿清理；五个 store 的「读原始串 / tmp+rename / Web 分支」统一由 `JsonFileStore` 提供，落盘策略只维护一处 |
+| 持久化 | JSON + 文件 | `lib/bike_store.dart`、`lib/json_file_store.dart` | 原子写、单条坏记录跳过、损坏备份、图片导入与孤儿清理；五个 store 的「读原始串 / tmp+rename / Web 分支」统一由 `JsonFileStore` 提供，落盘策略只维护一处；`JsonFileStore` 带会话内 write-through 字符串缓存，写后同步、路径隔离，避免版本号 bump 后 8 个 provider 重读磁盘 |
 | 备份导出 / 导入 | zip + 系统分享 | `lib/backup.dart`、`lib/backup_io.dart` | 纯逻辑与 IO 分层；密钥白名单不进包；合并不覆盖；体积上限；新增 `garage_report.csv` 人类可读明细与 `maintenance_items.json` 恢复；真文件往返测试 |
 | 骑行 / 保养 | 纯 Dart + JSON | `lib/ride_store.dart`、`lib/maintenance.dart`、`lib/ride_actions.dart` | 骑行日志含花费；部件保养项各自持有已跑公里 + 里程阈值与上次保养时间 + 天数阈值；`maintenanceStatus(it, now)` 单点算双轴「谁先到算谁」，一次骑行里程只摊到该车所有项目，组件/首页/详情/通知共用同一判定 |
 | 骑行文件导入 | 纯 Dart（`xml`）+ 系统文件选择器 | `lib/ride_import.dart`、`lib/ride_import_io.dart` | GPX 按轨迹点算球面距离、TCX 读 `DistanceMeters`、FIT 读二进制累计距离；文件内容指纹写进 `RideEntry.source` 去重，日期取文件里的开始时间；解析与 IO 分层，解析层可单测 |
@@ -191,6 +191,18 @@ flowchart TB
 - **R8 已开启**：早期因 androidx.work 反射类被裁导致魅族 20 启动闪退而关闭；
   现在 `proguard-rules.pro` 显式保留 WorkManager / Room / home_widget / Flutter 相关类，
   并经模拟器冷启动回归验证后再开启。
+- **轻量化的取舍（2026-12-05）**：见文末「轻量化重构决策记录」。原则是只砍**没被真正用到**的能力，
+  不换架构、不重写已验证的链路；四个低频依赖（dio / flutter_animate / lucide / fl_chart）
+  各只用了 1~2 处，替换为项目自持实现后运行时依赖 20 → 16，功能与视觉不变。
+- **启动副作用只在 main 注册**：通知回调必须早于首帧（否则冷启动点通知丢事件），
+  但 WorkManager 注册 / 前台保检查 / 组件刷新都与首屏无关，统一挂到 `main()` 的
+  postFrame。放在 `main` 而非页面 `initState`，是因为深链会让页面反复挂载，
+  一次性初始化不该跟着重复；同时测试直接 pump 页面不走 `main`，天然隔离插件副作用。
+- **缓存放在字符串层、按路径隔离**：`JsonFileStore` 缓存原始 JSON 串而非对象，
+  各 store 的容错解析逻辑（坏记录跳过、整体损坏隔离）完全不动。缓存写入后同步更新；
+  文件不存在 / 读失败不缓存，避免外部随后写入被永久遮蔽。
+  路由测试用固定相对沙盒路径，缓存会跨用例共享，因此详情页测试显式 override
+  `serviceLogProvider` / `serviceLogForBikeProvider`，与 `bikesProvider` 的既有做法一致。
 - **Built-in Kotlin 已启用**：`gradle.properties` 设 `android.builtInKotlin=true`，由 AGP 9+
   内置 Kotlin 编译 Kotlin 源码，插件不再以 legacy 方式 apply KGP。`home_widget` 锁 0.9.2+1
   （AGP 9.x + built-in Kotlin 兼容）。注意 Flutter 3.47.7 的 KGP 检测是文本正则扫描插件
@@ -207,8 +219,8 @@ flowchart TB
   `createAppRouter()` 作为工厂供测试复用，避免测试另写一份路由造成漂移。
 - **跨页一致性靠版本号而非回调**：保存/删除/导入/记账/保养都经 AppActions bump，
   首页、车库、统计、详情、建议卡同时刷新，不再需要父页面转发 `onChanged`。
-- **AI 建议双轨且安全不倒退**：新能力用 dio，既有车型查询的 HttpClient 安全链路不迁移
-  （已验证的 HTTPS + 拒重定向防御保持原样）；两边都不内置端点/密钥、都禁跟随重定向。
+- **AI 建议双轨且安全不倒退**：两个出口（车型查询、骑行建议）统一用 dart:io HttpClient，
+  同一套已验证的 HTTPS + 拒重定向防御；两边都不内置端点/密钥、都禁跟随重定向。
   AI 不可用时回落到 `localRideAdvice()` 纯规则，入口永远有内容、不弹错。
 - **正式包名与签名**：`applicationId = com.feige.bikegarage`，release 用独立 keystore；
   改包名会丢失旧包数据，桌面组件也需重新添加。
@@ -216,3 +228,17 @@ flowchart TB
   读写 localStorage，原生端链接空实现；`kIsWeb` 分支跳过通知 / WorkManager / HomeWidget /
   原生图片 IO，UI 与业务规则仍是同一套代码。目的是在浏览器里快速点 UI，不承诺组件、
   系统通知、备份文件与联网查车型在 Web 可用。
+
+## 轻量化重构决策记录（2026-12-05）
+
+| # | 原方案 | 采用方案 | 理由与验证依据 |
+|---|--------|----------|----------------|
+| L1 | `lucide_icons_flutter` 包提供 6 个图标 | 自持 `lib/app_icons.dart` + 一份 `assets/fonts/lucide.ttf` | APK 实测：包声明的 6 个可变权重字体共 3.15 MB 全部被打进包，但代码里所有 `IconData` 都指向无权重的 `Lucide` 家族，权重字体一个都没用。删包后码点与字形完全一致，Flutter tree-shake-icons 只保留实际用的 6 个码点（原 APK 里 `lucide.ttf` 实测仅 2.8 KB） |
+| L2 | `dio` 发一次 AI 建议请求 | 复用 `bike_lookup.dart` 同款 `dart:io HttpClient` | dio 的拦截器 / FormData / 进度能力这里全用不上，却带来 dio_web_adapter 等传递依赖；两条联网出口统一后安全审计只需看一处。非 https、3xx 重定向、401/403/429/5xx 的错误文案保持原有语义，`ai_advice_test.dart` 全绿 |
+| L3 | `flutter_animate` 做首页 2 处入场动画 | `lib/entrance.dart` 自持 `FadeTransition + SlideTransition` | 原 `.animate().fadeIn().slideY()` 每帧重建被包装 widget；自持版只操作渲染层 opacity / transform，运行时开销更低，视觉与时长（token 不动）一致 |
+| L4 | `fl_chart` 画统计页柱状图 | `lib/widgets/simple_bar_chart.dart`（约 150 行） | 只有一个固定柱状图：等距柱、末月高亮、点击 tooltip、月份标签。fl_chart 的通用坐标轴 / 触摸引擎 / 传递依赖是纯开销。重写后行为一一对应（顶部 15% 余量、动画时长取 `AppTheme.motionSlow`） |
+| L5 | `main()` 首帧前串行 await 4 次插件初始化 | 只保留通知回调注册；调度/检查/组件刷新挂到首帧后 | 只有通知点击回调必须早于首帧（否则冷启动点通知丢事件）；WorkManager 注册、前台保检查、组件刷新都不参与首屏渲染。放在 `main` 而非页面 `initState`：页面会因深链反复挂载，一次性初始化不该重复 |
+| L6 | 冷启动组件刷新固定 `Future.delayed(3s)` | 立即试一次，失败才退避重试 | 内置车用静态透明图，根本不需要等离屏画布就绪；固定等待让所有用户白等 3 秒。改为「先试后等」后快路径零延迟、慢路径仍可成功 |
+| L7 | 版本号 bump 后 8 个 provider 各读一遍磁盘 | `JsonFileStore` 会话内 write-through 字符串缓存 | 缓存原始串而非对象，store 的坏记录隔离 / 损坏备份语义完全不动。写入成功即同步缓存；路径作为 key，测试换临时目录自然隔离；文件不存在或读失败不缓存，避免遮蔽外部写入。测试补 `store_cache_test.dart` 5 条 |
+
+**边界**：不换技术栈（Flutter 引擎每 ABI 约 11 MB 是框架税，换原生等于重写全项目）、不动 Riverpod / go_router / JSON store 分层。ABI 体积通过构建参数（`--split-per-abi` / `--target-platform`）解决，不属于代码重构范围。

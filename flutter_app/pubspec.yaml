@@ -15,12 +15,8 @@ dependencies:
   archive: ^3.6.1
   share_plus: ^13.3.1
   file_picker: ^13.3.3
-  flutter_animate: ^4.5.2
-  fl_chart: ^1.3.1
   flutter_riverpod: ^3.5.0
   go_router: ^18.1.4
-  dio: ^5.11.1
-  lucide_icons_flutter: ^4.0.3
   flutter_local_notifications: ^23.0.3
   workmanager: ^0.10.10
   # GPX / TCX 解析（按 local name 找节点，兼容带命名空间前缀的文件）
@@ -38,3 +34,10 @@ flutter:
   assets:
     - assets/bikes/vook_one_widget.png
     - assets/bikes/vook_one_cutout.png
+  # 自持 Lucide 字体：原先 lucide_icons_flutter 包声明 6 个可变权重字体
+  # 共 3.15 MB，代码一个都没用（IconData 都指向无权重的 Lucide 家族）。
+  # 这里只留一份字体，构建期 tree-shake-icons 会裁到实际用的 6 个码点。
+  fonts:
+    - family: Lucide
+      fonts:
+        - asset: assets/fonts/lucide.ttf

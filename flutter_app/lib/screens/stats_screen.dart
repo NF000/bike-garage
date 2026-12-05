@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -15,6 +14,7 @@ import '../ride_store.dart';
 import '../service_log.dart';
 import '../theme.dart';
 import '../widgets/ride_advice_card.dart';
+import '../widgets/simple_bar_chart.dart';
 
 /// 车库统计页（路由：`/stats`）：车辆总览 / 骑行统计 / 类别分布 / 价格榜 / 最近骑行。
 /// 数据来自 bikesProvider + ridesProvider，不再由调用方传列表、也不自己读 store。
@@ -371,8 +371,10 @@ class StatsScreen extends ConsumerWidget {
   }
 }
 
-/// 近 N 个月里程柱状图（fl_chart）。
+/// 近 N 个月里程柱状图。
 /// 只画图、不算数——数据由 RideStore.monthlyKm 纯函数算好传入，保持分层。
+/// 用项目自持的 SimpleBarChart，行为与原 fl_chart 版一致（等距柱、末月高亮、
+/// 点击 tooltip、月份标签），但零第三方依赖。
 class _MonthlyTrendChart extends StatelessWidget {
   final List<({DateTime month, int km})> months;
 
@@ -394,79 +396,19 @@ class _MonthlyTrendChart extends StatelessWidget {
       );
     }
 
-    final maxKm = months.map((m) => m.km).reduce((a, b) => a > b ? a : b);
-    final groups = months.asMap().entries.map((entry) {
-      final i = entry.key;
-      final m = entry.value;
-      final isLast = i == months.length - 1;
-      return BarChartGroupData(
-        x: i,
-        barRods: [
-          BarChartRodData(
-            toY: m.km.toDouble(),
-            color: isLast ? AppTheme.primary : AppTheme.primary.withValues(alpha: 0.38),
-            width: 18,
-            borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(AppTheme.rControl)),
-          ),
-        ],
-      );
-    }).toList();
-
     return AppCard(
-      child: SizedBox(
+      child: SimpleBarChart(
+        months: months,
+        color: AppTheme.primary.withValues(alpha: 0.38),
+        highlightColor: AppTheme.primary,
+        labelColor: AppTheme.textHint,
+        barWidth: 18,
+        topRadius: AppTheme.rControl,
         height: 180,
-        child: BarChart(
-          BarChartData(
-            maxY: maxKm * 1.15,
-            minY: 0,
-            alignment: BarChartAlignment.spaceAround,
-            barTouchData: BarTouchData(
-              enabled: true,
-              touchTooltipData: BarTouchTooltipData(
-                getTooltipItem: (group, groupIndex, rod, rodIndex) {
-                  final m = months[group.x];
-                  return BarTooltipItem(
-                    '${m.month.month}月 · ${AppTheme.formatKm(m.km)} km',
-                    const TextStyle(
-                        color: AppTheme.surface, fontSize: AppTheme.fsMeta),
-                  );
-                },
-              ),
-            ),
-            titlesData: FlTitlesData(
-              topTitles: const AxisTitles(
-                  sideTitles: SideTitles(showTitles: false)),
-              rightTitles: const AxisTitles(
-                  sideTitles: SideTitles(showTitles: false)),
-              leftTitles: const AxisTitles(
-                  sideTitles: SideTitles(showTitles: false)),
-              bottomTitles: AxisTitles(
-                sideTitles: SideTitles(
-                  showTitles: true,
-                  reservedSize: 28,
-                  getTitlesWidget: (value, meta) {
-                    final i = value.round();
-                    if (i < 0 || i >= months.length) {
-                      return const SizedBox.shrink();
-                    }
-                    return Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text('${months[i].month.month}月',
-                          style: const TextStyle(
-                              fontSize: 11, color: AppTheme.textHint)),
-                    );
-                  },
-                ),
-              ),
-            ),
-            gridData: const FlGridData(show: false),
-            borderData: FlBorderData(show: false),
-            barGroups: groups,
-          ),
-          duration: AppTheme.motionSlow,
-          curve: AppTheme.motionCurve,
-        ),
+        duration: AppTheme.motionSlow,
+        curve: AppTheme.motionCurve,
+        tooltip: (i, km) =>
+            '${months[i].month.month}月 · ${AppTheme.formatKm(km)} km',
       ),
     );
   }
