@@ -1,0 +1,62 @@
+name: 缺陷反馈
+description: 复现了某个问题，或功能表现与文档不一致
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前请先确认：不是 API Key / 网络环境问题，且已读 README 的隐私说明（联网功能默认关闭）。
+
+  - type: input
+    id: version
+    attributes:
+      label: 版本
+      description: App 版本（我的页面可见，如 0.9.0+11）
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 运行环境
+      options:
+        - 真机 Android
+        - Android 模拟器
+        - Web 浏览器模式
+    validations:
+      required: true
+
+  - type: input
+    id: device
+    attributes:
+      label: 设备 / 系统
+      description: 如「Redmi Note 12 / Android 14」；桌面组件问题请写明 launcher
+
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么
+    validations:
+      required: true
+
+  - type: textarea
+    id: expect
+    attributes:
+      label: 期望行为
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 1. … 2. … 3. …
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志
+      description: 如有崩溃栈或 adb logcat，请贴在这里。**不要贴 API Key / 备份包内容**。

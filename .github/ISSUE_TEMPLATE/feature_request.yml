@@ -1,0 +1,27 @@
+name: 功能建议
+description: 新能力或现有流程的改进想法
+title: "[Feature] "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 解决什么问题
+      description: 你在什么场景下遇到了什么不便
+    validations:
+      required: true
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: 设想的方案
+    validations:
+      required: true
+
+  - type: textarea
+    id: scope
+    attributes:
+      label: 边界
+      description: |
+        本项目是本地优先、默认离线的个人工具。涉及联网、新增依赖、账号或云同步的提议，
+        请说明为什么离线方案不够，以及隐私影响。
