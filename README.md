@@ -12,7 +12,7 @@
 ### 快速上手
 
 ```bash
-git clone <仓库地址> bicycle && cd bicycle
+git clone https://github.com/NF000/bike-garage.git bicycle && cd bicycle
 cd flutter_app
 flutter pub get
 flutter test && flutter analyze   # 220+ 项测试 + 静态分析
@@ -337,6 +337,8 @@ Web 模式会自动跳过通知 / WorkManager / 桌面组件 / 原生图片文�
 | 系统备份 | `fullBackupContent`（Android ≤11）+ `dataExtractionRules`（Android ≥12，云备份与 D2D 均排除密钥） |
 | 权限 | INTERNET（主动查询）+ home_widget 带入的 WorkManager 4 项；无定位 / 通讯录 / 短信 / 相机 |
 | 交付形态 | release APK（universal）、AAB、分 ABI APK；LICENSE（MIT）与 CI 工作流 |
+
+最新安装包见 [GitHub Releases](https://github.com/NF000/bike-garage/releases)：当前提供 arm64 单包（21.9 MB），模拟器与 32 位老机按上文命令自构建。
 
 > ⚠️ **私钥与口令绝不入库**（顶层 `.gitignore` 与 `flutter_app/.gitignore` 已拦截 `*.jks`、`key.properties`）。
 > `key.properties` 缺失时构建自动回退 debug 签名，保证 clone 后仍能跑 `flutter run --release`。
