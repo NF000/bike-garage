@@ -32,10 +32,8 @@ jobs:
         working-directory: flutter_app
         run: flutter test
 
-      # 项目面向 Windows + API 37 / NDK r28c / 本机 JDK 21；Ubuntu runner 不具备这套
-      # 工具链，打包失败不代表代码有问题。门禁以 analyze + test 为准，APK 由本地构建
-      # 并在 GitHub Releases 分发，这一步只留日志供排查，不阻塞 PR。
+      # 无 keystore 时自动回退 debug 签名；gradle.properties 中不要写死本机 JDK 路径，
+      # 否则 CI 会报 "org.gradle.java.home ... is invalid"。
       - name: Build release APK
         working-directory: flutter_app
-        continue-on-error: true
         run: flutter build apk --release
