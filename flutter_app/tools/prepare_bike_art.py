@@ -15,7 +15,7 @@
    不整体反相成剪影——那会让用户觉得「组件里不是我选的那辆」。蓝色只留给进度和保养提醒。
 4. 只用 Pillow + numpy（app-bicycle 环境已具备），无其他依赖。
 
-用法（PY = D:/software/miniconda3/envs/app-bicycle/python.exe）
+用法（PY = 你自己的 Python 解释器，需 Pillow + numpy）
 ----
   PY tools/prepare_bike_art.py finish  透明图.png      -o 输出目录
   PY tools/prepare_bike_art.py light   透明图.png      -o 输出目录
@@ -263,7 +263,7 @@ def local_matting(path: Path) -> Image.Image:
     except ImportError:
         raise SystemExit(
             "本地抠图需要 rembg。请在自己的终端运行：\n"
-            '  "D:/software/miniconda3/envs/app-bicycle/python.exe" -m pip install "rembg[cpu]"\n'
+            '  python -m pip install "rembg[cpu]"\n'
             "或用 WorkBuddy 抠图服务先出透明图，再用 finish 模式。"
         )
     return remove(Image.open(path))
