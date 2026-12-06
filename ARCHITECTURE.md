@@ -82,7 +82,8 @@ flowchart TB
 | 进度语义 | 纯 Dart | `lib/odo_goal.dart` | 唯一的进度语义来源：`odoProgress()` 一次给出目标 / 周期起点 / 比例 / 剩余。App hero 吃 `fraction`，原生组件吃 `percent`（经 `bike_odo_progress`），两端都不自己算百分比 |
 | 异步渲染判据 | 纯 Dart | `lib/async_ui.dart` | `isFirstLoad` / `firstLoadPending`：页面整页门禁只看有没有值、有没有错，不看 `isLoading`，避免写操作引发的重算把整页刷成骨架 |
 | 桌面组件 | Kotlin AppWidgetProvider + RemoteViews | `BikeWidgetReceiver.kt`、`res/layout/*.xml` | 浅蓝白玻璃卡：读数据填控件、亮蓝进度、车辆图、3 个圆钮各带 action 深链；内置白车离屏渲染时替换为带轮廓的浅底专用图 |
-| 历史原型 | Python FastAPI | `archive/backend-fastapi/` | 早期联网搜图 Demo，**当前 App 不引用** |
+
+> 历史 FastAPI 原型（`archive/backend-fastapi/`）已于 2026-12-06 移除，当前仓库仅保留 Flutter 工程。
 
 ## 关键数据流
 

@@ -1,7 +1,7 @@
 # 参与开发
 
 先读 [`README.md`](README.md) 的功能与隐私说明，以及 [`ARCHITECTURE.md`](ARCHITECTURE.md) 的分层约定。
-主工程在 `flutter_app/`；`archive/backend-fastapi/` 是已停止维护的历史原型，不参与构建，不要在里面改代码。
+主工程在 `flutter_app/`，仓库只保留 Flutter 工程（早期 FastAPI 原型已移除）。
 
 ## 环境
 

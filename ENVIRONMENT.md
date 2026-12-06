@@ -6,7 +6,7 @@
 > **架构提示**：App 是**本地优先**架构（无后端、无服务器、无账号体系），
 > 只有两处会主动发 HTTPS——「联网查车型参数」与统计页「让 AI 分析」（骑行建议），
 > 都必须用户点击触发，地址与密钥由用户自己配置，因此申请了 INTERNET 权限；其余功能全部离线可用。
-> `archive/backend-fastapi/` 是早期原型，构建与运行主工程**完全不需要 Python**。
+> 主工程是纯 Flutter 工程，构建与运行**完全不需要 Python**（`flutter_app/tools/` 下的图片处理脚本按需可选）。
 
 ---
 
@@ -20,7 +20,7 @@
 | **Java (JDK)** | JDK 17 / 21 LTS，或用 Android Studio 自带 JBR | Gradle/Kotlin 编译；低于 17 不行 |
 | **Android Studio** | 最新版（含 Emulator / SDK Manager / JBR） | 模拟器、SDK 管理、IDE |
 | **Git** | 任意较新版本 | 版本管理 |
-| **Python** | 仅翻阅历史原型时需要（**主工程不需要**） | `archive/backend-fastapi/` 里的 FastAPI Demo |
+| **Python** | 可选（**主工程不需要**） | 仅 `flutter_app/tools/` 下的图片/图标处理脚本按需使用 |
 
 > ⚠️ 版本红线：
 > - `home_widget` 保持 **0.9.2+1**：2026-12-06 试升 0.10.0 失败——该版自身 Kotlin 源码引用了不存在的

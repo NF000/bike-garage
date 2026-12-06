@@ -3,11 +3,10 @@
 一个**本地优先**的 Flutter 应用：管理自己的自行车（车型、图片、位置、里程、配置参数），
 把其中一辆放到 Android 桌面小组件上随时查看，点击组件直接跳回详情页。
 
-> 项目早期是「Flutter + FastAPI 后端 + 联网搜图」的 Demo，后来全面改为本地架构。
+> 项目早期是「Flutter + FastAPI 后端 + 联网搜图」的 Demo，后来全面改为本地架构，旧的 FastAPI 原型已移除。
 > 现在**只有两处会发 HTTPS 请求，且都必须你主动点**：「联网查车型参数」与统计页的
 > 「让 AI 分析」（骑行建议）；服务端地址与密钥完全由用户自己配置，AI 建议默认走本地规则。
-> 其余功能（车型目录、图片、车库、骑行、保养、组件）全部离线可用。
-> 早期 FastAPI 原型已归档到 `archive/backend-fastapi/`，当前 App 不依赖它；`architecture.svg` 已按现状重画。
+> 其余功能（车型目录、图片、车库、骑行、保养、组件）全部离线可用；`architecture.svg` 已按现状重画。
 
 ### 快速上手
 
@@ -289,7 +288,6 @@ bicycle/
 │       │   └── proguard-rules.pro            # R8 keep 规则
 │       ├── key.properties      # 【不入库】release 签名口令
 │       └── keystore/           # 【不入库】release 私钥
-├── archive/backend-fastapi/    # 【历史原型】FastAPI + 模拟数据，当前 App 不使用
 ├── docs/screenshots/           # 真机截图（交付证据）
 ├── .github/workflows/ci.yml    # CI：analyze + test + build
 ├── architecture.svg            # 当前架构图（已重画）
