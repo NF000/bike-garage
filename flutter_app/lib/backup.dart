@@ -152,8 +152,9 @@ List<int> buildBackupArchive({
     'dataFiles': allowed.keys.toList()..sort(),
     'images': images.keys.toList()..sort(),
   };
+  final manifestBytes = utf8.encode(jsonEncode(manifest));
   archive.addFile(
-    ArchiveFile('manifest.json', 0, utf8.encode(jsonEncode(manifest))),
+    ArchiveFile('manifest.json', manifestBytes.length, manifestBytes),
   );
 
   for (final entry in allowed.entries) {
@@ -171,7 +172,7 @@ List<int> buildBackupArchive({
     );
   }
 
-  return ZipEncoder().encode(archive) ?? <int>[];
+  return ZipEncoder().encode(archive);
 }
 
 /// 把车辆 JSON 里的图片绝对路径改写为相对名 `bike_images/xxx`。
@@ -233,10 +234,7 @@ BackupContents parseBackupArchive(List<int> bytes) {
   // 二次防御：解包后总大小超过上限就拒绝写入（zip bomb 兜底）。
   final unpacked = archive.files.fold<int>(
     0,
-    (sum, f) {
-      final content = f.content;
-      return sum + (content is List<int> ? content.length : 0);
-    },
+    (sum, f) => sum + f.content.length,
   );
   if (unpacked > kMaxBackupUnpackedBytes) {
     throw const BackupFormatException('备份包解压后超过 300 MB，拒绝导入');
@@ -280,8 +278,7 @@ BackupContents parseBackupArchive(List<int> bytes) {
     if (!file.name.startsWith('$kBackupImagesDir/')) continue;
     final name = _safeImageName(file.name);
     if (name == null) continue;
-    final content = file.content;
-    if (content is List<int>) images[name] = content;
+    images[name] = file.content;
   }
 
   return BackupContents(

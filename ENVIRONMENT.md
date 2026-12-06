@@ -4,8 +4,8 @@
 任何机器照着配即可；原作者的本机实际路径集中在文末附录，仅供参考，不是前置条件。
 
 > **架构提示**：App 是**本地优先**架构（无后端、无服务器、无账号体系），
-> 只有「联网查车型参数」会在用户主动点击时向自己配置的大模型服务发一次 HTTPS 请求，
-> 因此申请了 INTERNET 权限；其余功能全部离线可用。
+> 只有两处会主动发 HTTPS——「联网查车型参数」与统计页「让 AI 分析」（骑行建议），
+> 都必须用户点击触发，地址与密钥由用户自己配置，因此申请了 INTERNET 权限；其余功能全部离线可用。
 > `archive/backend-fastapi/` 是早期原型，构建与运行主工程**完全不需要 Python**。
 
 ---
@@ -23,7 +23,10 @@
 | **Python** | 仅翻阅历史原型时需要（**主工程不需要**） | `archive/backend-fastapi/` 里的 FastAPI Demo |
 
 > ⚠️ 版本红线：
-> - `home_widget` 必须 **0.7.0+1**；旧版 0.4.x 不兼容 Flutter 3.47 的 `ViewConfiguration` API。
+> - `home_widget` 保持 **0.9.2+1**：2026-12-06 试升 0.10.0 失败——该版自身 Kotlin 源码引用了不存在的
+>   `HomeWidgetGlanceStateDefinition` / `HomeWidgetLaunchIntent`，`:home_widget:compileReleaseKotlin` 报错，属上游包缺陷，已回滚。
+>   旧版 0.4.x 不兼容 Flutter 3.47 的 `ViewConfiguration` API。
+> - `xml` 锁在 **7.1.0**：7.2.0 要求 Dart SDK ^3.14，而本项目跟随 Flutter 3.47.7（Dart 3.13.5），升不上去；要升 xml 必须先升 Flutter。
 > - Gradle 9.3.1 **要求 JDK 17+**。
 > - NDK 不能只放空目录，否则 `:jni:configureCMakeDebug` 失败。
 
@@ -118,10 +121,12 @@ env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy \
 |---|---|
 | keystore | `flutter_app/android/keystore/bike-release.jks` |
 | 口令文件 | `flutter_app/android/key.properties`（storeFile / keyAlias / storePassword / keyPassword） |
-| 别名 | `bike-release`（RSA 2048，有效期 10000 天） |
+| 别名 | `bike-release-2026`（RSA 2048，自签 CN=Feige/O=BikeGarage，有效期 10950 天） |
+| 当前证书 SHA-256 | `66:0B:21:C3:6D:50:4F:0B:6D:2D:CD:2B:D5:8C:19:2E:35:2E:B3:09:49:86:CD:87:BF:32:B9:A8:77:CA:21:BC` |
 | applicationId | `com.feige.bikegarage` |
 | 生成工具 | JDK 的 `keytool`（可能不在 PATH，用 JDK/JBR 全路径） |
 
+- 2026-12-06 已做签名轮转：旧证书 SHA-256 `59:D3:57:DA:B8:E4:0E:E8:69:DD:DA:1E:85:7A:FE:F0:79:E0:DC:48:BA:8B:53:A0:F0:F3:4A:33:56:63:15:1F` 已作废；v0.9.0 及更早版本签名身份不再延续，用户需卸载重装。旧材料备份在 `D:\backup\bike-garage-signing\v0.9.0\`，新证书与口令备份在 `D:\backup\bike-garage-signing\new-2026-12-06\`（**这两个备份目录在项目外，勿删**）。
 - `build.gradle.kts` 读 `key.properties` 配置 release 签名；文件缺失时自动回退 debug 签名。
 - `*.jks`、`key.properties`、`android/keystore/` 已被两层 `.gitignore` 拦截，**绝不入库**。
 - **私钥丢失就无法再发布同包名的更新**：请把 `.jks` 与口令另存到项目外的安全位置。

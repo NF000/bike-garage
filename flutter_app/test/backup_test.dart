@@ -134,7 +134,9 @@ void main() {
           'dataFiles': (files ?? {}).keys.toList(),
           'images': (images ?? {}).keys.toList(),
         });
-        archive.addFile(ArchiveFile('manifest.json', 0, utf8.encode(manifest)));
+        final manifestBytes = utf8.encode(manifest);
+        archive.addFile(
+            ArchiveFile('manifest.json', manifestBytes.length, manifestBytes));
       }
       for (final entry in (files ?? {}).entries) {
         final bytes = utf8.encode(entry.value);
@@ -144,7 +146,7 @@ void main() {
         archive.addFile(ArchiveFile(
             'bike_images/${entry.key}', entry.value.length, entry.value));
       }
-      return ZipEncoder().encode(archive)!;
+      return ZipEncoder().encode(archive);
     }
 
     test('正常包解析出版本、数据文件与图片', () {

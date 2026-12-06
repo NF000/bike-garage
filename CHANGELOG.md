@@ -3,6 +3,23 @@
 本项目版本语义：`主版本.次版本.修订+构建号`。
 次版本 = 功能性更新；修订 = 修复；构建号单调递增，每次出包 +1。
 
+## 未发布维护（2026-12-06）
+
+不改变功能与界面，处理开源审计与发布态遗留：
+
+- **签名轮转**：release keystore 换成新证书（alias `bike-release-2026`，RSA 2048 / 10950 天，
+  SHA-256 `66:0B:21:C3:...:A8:77:CA:21:BC`）；旧证书 `59:D3:57:DA:...` 作废。
+  新旧签名材料分别备份在项目外 `D:\backup\bike-garage-signing\v0.9.0\` 与 `new-2026-12-06\`。
+  旧版（v0.9.0 及更早）升级链中断，已安装用户需卸载重装。
+- **依赖升级**：`archive` 3.6.1→4.7.1、`go_router` 18.1.4→18.1.5。
+  archive 4.x 收紧了 `ArchiveFile` 的 size 校验，修正了 manifest 声明 size=0 的旧写法（`lib/backup.dart`、`test/backup_test.dart`），
+  220 项备份与全量测试回归通过。
+  `home_widget` 试升 0.10.0 失败（该版 Kotlin 源码引用不存在的类，`:home_widget:compileReleaseKotlin` 编译报错，属上游缺陷），已回滚到 0.9.2+1。
+  `xml` 保持 7.1.0（7.2.0 要求 Dart ^3.14，本项目为 3.13.5，需连带升 Flutter，暂不动）。
+- **文档对齐**：README 目录结构补全实际源码 / 测试 / 工具清单；修正 README、
+  ARCHITECTURE、ENVIRONMENT、AndroidManifest 中「仅一处 HTTPS」的过时描述为两处；
+  ENVIRONMENT 更新当前 home_widget 版本与 xml 版本红线；补充签名轮转说明。
+
 ## 0.9.0（2026-11-28）
 
 一次纯内部的性能与结构整理，**功能与界面行为不变**，目的是把前几轮快速迭代攒下的

@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- 车型数据、图片、车库全部本地；仅「联网查车型参数」功能会主动发起 HTTPS 请求。
-         请求地址与密钥由用户在设置里自行配置，App 不内置任何第三方端点。 -->
+    <!-- 车型数据、图片、车库全部本地；仅两处会主动发起 HTTPS 请求：
+         「联网查车型参数」与统计页「骑行建议 → 让 AI 分析」，都必须用户主动点击。
+         地址与密钥由用户在设置里自行配置，App 不写死不可改的第三方端点（预设可编辑）。 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Android 13+ 本地通知授权；后台每日检查保养到期项，不联网不上传 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

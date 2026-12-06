@@ -229,44 +229,57 @@ bicycle/
 ├── flutter_app/                # 主工程（Flutter + Android 原生组件）
 │   ├── lib/
 │   │   ├── main.dart           # 双 Tab 框架、主题、组件深链监听
+│   │   ├── providers.dart      # Riverpod provider 与 AppActions（写后 bump garageRevision）
 │   │   ├── models.dart         # Bike 模型 + JSON + copyWith（含 AI 来源、停车位置）
-│   │   ├── json_file_store.dart # 五个 store 共用的 JSON 落盘（tmp + rename / Web 分支）
+│   │   ├── json_file_store.dart # 五个 store 共用的 JSON 落盘（tmp + rename / Web 分支 + write-through 缓存）
 │   │   ├── json_value.dart     # JSON 数值容错（int / double / 字符串统一取整）
 │   │   ├── local_data.dart     # 仅内置 demoBike（VOOK ONE）：组件默认车 / 详情页兜底 / 添加页预填
+│   │   ├── theme.dart          # 设计令牌（配色 / 间距 / 动效时长）
+│   │   ├── fmt.dart            # 里程 / 金额格式化（¥ + 千分位）
+│   │   ├── app_icons.dart      # 自持 Lucide 图标码点（替代 lucide_icons_flutter）
+│   │   ├── entrance.dart       # 零依赖入场动画（Fade + Slide，替代 flutter_animate）
 │   │   ├── bike_store.dart     # 车库持久化（原子写 / 容错 / 图片管理）
 │   │   ├── bike_lookup.dart    # 车型联网查询：OpenAI 兼容调用 + 结构化解析
 │   │   ├── lookup_config.dart  # 服务配置与密钥（本机文件持久化）
+│   │   ├── ai_advice.dart      # 骑行建议：大模型调用 + 本地规则兜底
+│   │   ├── web_search.dart / web_search_io.dart / web_search_web.dart  # Tavily 检索（条件导入）
+│   │   ├── web_storage.dart / web_storage_io.dart / web_storage_web.dart # 浏览器 localStorage（条件导入）
 │   │   ├── odo_goal.dart       # 里程进度语义（目标 + 本周期百分比，纯 Dart，可单测）
 │   │   ├── async_ui.dart       # 页面整页门禁判据（首屏才骨架，重算不闪，纯 Dart）
 │   │   ├── ride_store.dart     # 骑行日志（含花费）与统计（纯函数可单测）
+│   │   ├── ride_actions.dart   # 「记一次骑行」共用交互 + 组件刷新
+│   │   ├── ride_import.dart / ride_import_io.dart  # GPX / TCX / FIT 解析 + 文件指纹 / 导入 IO
+│   │   ├── ride_edit.dart      # 删/改一条骑行时对里程与保养项的折算（纯函数，可单测）
+│   │   ├── garage_actions.dart # 车辆保存表单 → Bike 对象（保全未覆盖字段）
 │   │   ├── maintenance.dart    # 部件保养项模型 + 里程/天数双周期判定 + 摊分 + 持久化（纯函数可单测）
 │   │   ├── service_log.dart    # 保养/换件历史（只增不改，含里程快照与花费）
 │   │   ├── service_actions.dart# 保养登记交互 + 先写历史后清零的编排
 │   │   ├── cost.dart           # 每公里成本 + 到期日期预测（纯函数可单测）
-│   │   ├── ride_actions.dart   # 「记一次骑行」共用交互 + 组件刷新
-│   │   ├── ride_import.dart    # GPX / TCX / FIT 解析 + 文件指纹（纯 Dart，可单测）
-│   │   ├── ride_import_io.dart # 导入 IO：系统文件选择器（多选）+ 读字节
-│   │   ├── ride_edit.dart      # 删/改一条骑行时对里程与保养项的折算（纯函数，可单测）
-│   │   ├── backup.dart         # 备份纯逻辑：打包/解包/版本校验/合并计划（可单测）
-│   │   ├── backup_io.dart      # 备份 IO：读写 zip、系统分享、文件选择器、导入落盘
-│   │   ├── widget_helper.dart  # 离屏渲染车图 + 推送数据到两个 Provider
+│   │   ├── image_lift.dart     # 用户上传图的自适应提亮（gamma LUT）
+│   │   ├── backup.dart / backup_io.dart  # 备份纯逻辑（打包/解包/版本校验/合并）与 IO（zip/分享/选择器）
 │   │   ├── bike_placeholder.dart
-│   │   ├── notification_service.dart / notification_content.dart  # 每日到期检查与通知（纯逻辑 + IO 分层）
-│   │   ├── widgets/            # spec_row / component_tile / component_dialogs / confirm_dialog / import_ride_dialog / ride_advice_card
+│   │   ├── widget_helper.dart  # 离屏渲染车图 + 推送数据到两个 Provider + 原生组件直刷
+│   │   ├── notification_service.dart / notification_content.dart  # 每日到期检查与通知（IO + 纯逻辑分层）
+│   │   ├── widgets/            # spec_row / component_dialogs / confirm_dialog / import_ride_dialog / ride_advice_card / simple_bar_chart
 │   │   └── screens/            # home / profile / detail / add_bike / stats / rides / lookup_settings / privacy
-│   ├── test/
-│   │   ├── core_test.dart      # 模型、搜索、里程碑、进度语义、解析容错、保养、骑行统计
-│   │   ├── backup_test.dart    # 备份纯逻辑 17 条
-│   │   ├── backup_io_test.dart # 备份 IO 往返 5 条（临时目录真文件读写）
-│   │   ├── async_ui_test.dart  # 整页门禁判据（首屏骨架 vs 重算不闪）
-│   │   ├── maintenance_store_test.dart # 保养项按车隔离（多车不串项、不写丢）
-│   │   ├── format_test.dart    # 数字/金额格式与 JSON 数值容错
-│   │   ├── ride_dialog_test.dart # 记骑行弹窗校验（非法输入不关窗）
-│   │   └── ui_test.dart        # 7 个页面渲染冒烟 + 刷新不闪骨架
+│   ├── test/                   # 26 个测试文件、220 项用例（核心逻辑 / 备份 / 组件 / 路由 / UI 冒烟等）
+│   │   ├── core_test.dart      # 模型、搜索、进度语义、解析容错、保养、骑行统计
+│   │   ├── backup_test.dart / backup_io_test.dart  # 备份纯逻辑 + zip 往返
+│   │   ├── bike_lookup_test.dart / ai_advice_test.dart  # 联网查询与 AI 建议
+│   │   ├── maintenance_store_test.dart / service_log_test.dart  # 保养项隔离与历史
+│   │   ├── ride_import_test.dart / ride_import_flow_test.dart / ride_edit_test.dart  # 骑行导入与折算
+│   │   ├── store_cache_test.dart / providers_test.dart / async_ui_test.dart  # 缓存 / provider / 门禁
+│   │   ├── routing_test.dart / ui_test.dart  # 路由与页面渲染冒烟
+│   │   └── widget_chain_test.dart / widget_update_test.dart / notification_content_test.dart  # 组件链 / 刷新 / 通知
 │   ├── tools/
 │   │   ├── prepare_bike_art.py    # 抠图后处理：finish/matting/light 三种模式（含组件预览图）
-│   │   └── gen_launcher_icons.py  # 启动图标（自适应 + 各密度）
-│   ├── assets/bikes/           # 车图（vook_one_cutout.png 透明车身 + vook_one_widget.png）
+│   │   ├── gen_launcher_icons.py  # 启动图标（自适应 + 各密度）
+│   │   ├── gen_widget_icons.py    # 桌面组件图标资源
+│   │   ├── gen_widget_preview.py  # Android 12+ 组件选择器预览图
+│   │   └── serve_web.py           # Web 模式本地静态服务（支持深层路由刷新）
+│   ├── assets/
+│   │   ├── bikes/              # vook_one_cutout.png（透明车身）+ vook_one_widget.png（实际打包）
+│   │   └── fonts/lucide.ttf    # 自持字体，构建期裁到实际码点
 │   └── android/
 │       ├── app/src/main/
 │       │   ├── kotlin/com/feige/bikegarage/  # MainActivity + 两个组件 Receiver
@@ -331,7 +344,7 @@ Web 模式会自动跳过通知 / WorkManager / 桌面组件 / 原生图片文�
 |---|---|
 | 当前版本 | `0.9.0+11`（versionName 0.9.0 / versionCode 11，定义在 `flutter_app/pubspec.yaml`） |
 | applicationId / namespace | `com.feige.bikegarage` |
-| release 签名 | 独立 keystore（`android/keystore/bike-release.jks`），口令在 `android/key.properties` |
+| release 签名 | 独立 keystore（`android/keystore/bike-release.jks`，alias `bike-release-2026`，RSA 2048 / 10950 天），口令在 `android/key.properties`；证书 SHA-256 `66:0B:21:C3:...:A8:77:CA:21:BC`，2026-12-06 轮转，旧证书已作废 |
 | R8 | 已开启 `isMinifyEnabled` + `isShrinkResources`；`proguard-rules.pro` 保留 WorkManager / Room / home_widget / Flutter 反射类 |
 | 启动图标 | 自适应图标（`mipmap-anydpi-v26` + foreground/background）+ 各密度方形/圆形图标；启动页品牌主色 + 自行车（脚本 `tools/gen_launcher_icons.py`） |
 | 系统备份 | `fullBackupContent`（Android ≤11）+ `dataExtractionRules`（Android ≥12，云备份与 D2D 均排除密钥） |
@@ -343,6 +356,10 @@ Web 模式会自动跳过通知 / WorkManager / 桌面组件 / 原生图片文�
 > ⚠️ **私钥与口令绝不入库**（顶层 `.gitignore` 与 `flutter_app/.gitignore` 已拦截 `*.jks`、`key.properties`）。
 > `key.properties` 缺失时构建自动回退 debug 签名，保证 clone 后仍能跑 `flutter run --release`。
 > **请另行备份 `bike-release.jks` 和口令**：丢失后将无法再发布同一包名的更新。
+>
+> **签名轮转（2026-12-06）**：已换成新证书（alias `bike-release-2026`，SHA-256 `66:0B:21:C3:...:A8:77:CA:21:BC`），
+> v0.9.0 及更早的旧签名包不再延续升级链，已安装旧版的用户需**卸载重装**。
+> 新旧签名材料均已备份到项目外的 `D:\backup\bike-garage-signing\`（`v0.9.0\` 旧 / `new-2026-12-06\` 新）。
 >
 > 包名已由 `com.example.bike_showcase` 改为 `com.feige.bikegarage`，属于新 App：
 > 手机上的旧包需卸载，车库数据与桌面组件都要重新添加（改包名无法迁移数据）。

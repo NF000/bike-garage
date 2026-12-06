@@ -220,9 +220,13 @@ flowchart TB
 - **跨页一致性靠版本号而非回调**：保存/删除/导入/记账/保养都经 AppActions bump，
   首页、车库、统计、详情、建议卡同时刷新，不再需要父页面转发 `onChanged`。
 - **AI 建议双轨且安全不倒退**：两个出口（车型查询、骑行建议）统一用 dart:io HttpClient，
-  同一套已验证的 HTTPS + 拒重定向防御；两边都不内置端点/密钥、都禁跟随重定向。
+  同一套已验证的 HTTPS + 拒重定向防御；都不写死不可改的端点、都不存密钥、都禁跟随重定向。
+  车型查询有 4 个可编辑的服务预设（DeepSeek / 腾讯混元 / 通义千问 / OpenAI）+ Tavily 检索端点，
+  用户可在设置里改；`lookup_config.json` 只存用户填的密钥且被备份规则排除。
   AI 不可用时回落到 `localRideAdvice()` 纯规则，入口永远有内容、不弹错。
-- **正式包名与签名**：`applicationId = com.feige.bikegarage`，release 用独立 keystore；
+- **正式包名与签名**：`applicationId = com.feige.bikegarage`，release 用独立 keystore
+  （alias `bike-release-2026`，2026-12-06 轮转，证书 SHA-256 `66:0B:21:C3:...:A8:77:CA:21:BC`；
+  旧证书 `59:D3:57:DA:...` 作废，旧版用户需卸载重装）。
   改包名会丢失旧包数据，桌面组件也需重新添加。
 - **Web 测试模式是降级运行，不是第二套产品**：条件导入的 `web_storage.dart` 只在浏览器
   读写 localStorage，原生端链接空实现；`kIsWeb` 分支跳过通知 / WorkManager / HomeWidget /
